@@ -503,3 +503,10 @@ body.pview .nav, body.pview .who { display: none; }
 .ev-low { color: var(--warn, #8a4b00); font-weight: 600; }
 .ev-detail { margin-top: var(--s1); font-size: var(--t-sm); }
 .cp-deferred { margin-top: var(--s2); font-size: var(--t-sm); }
+
+/* v1.32.0（第 70 章）：MVAS 帶入面板 */
+.his-panel { border-left: 4px solid var(--brand, #0D6B66); }
+.his-panel .list li { align-items: center; gap: var(--s2, 8px); }
+.his-sum ul { margin: 0; padding-left: 1.2em; }
+.his-install { max-width: 760px; margin: 0 auto; padding: var(--s4, 24px); }
+.his-links .btn { display: inline-block; cursor: grab; }

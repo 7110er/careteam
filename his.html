@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>CareTeam 擷取書籤安裝</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<main id="app" class="his-install">
+<h1>CareTeam 擷取書籤</h1>
+<p class="lede">在院內電腦的 Chrome 或 Edge 安裝一次。之後在 MVAS 病人頁按書籤，用藥、檢驗與診斷會帶到 CareTeam 備診頁，逐項由您確認後才寫入。</p>
+<ol>
+<li>按 Ctrl＋Shift＋B 顯示書籤列。</li>
+<li>把下面的按鈕<strong>拖曳</strong>到書籤列（不要直接點）。兩個可以都裝。</li>
+<li>在 MVAS 開啟病人頁，按書籤。CareTeam 分頁會開啟或切換過去。</li>
+</ol>
+<div class="his-links" id="links"><p class="muted">產生中…</p></div>
+<h2>兩個版本的差別</h2>
+<ul>
+<li><strong>含病歷號</strong>：書籤讀病歷號與出生年，CareTeam 直接開啟或建檔這位病人，免輸入。</li>
+<li><strong>不含病歷號</strong>：先在 CareTeam 開啟病人，再按書籤；以床號、性別、年齡核對是同一人。</li>
+</ul>
+<h2>書籤只做這些事</h2>
+<ul>
+<li>只點 MVAS 既有的載入鈕（住院醫囑、檢驗、生命徵象、住院診斷、歷次門診、血糖值），不點任何儲存或送出功能。</li>
+<li>不讀姓名、身分證、出生月日、醫師姓名。</li>
+<li>檢驗與身高體重只在瀏覽器分頁之間傳遞；CareTeam 換算成選項（例如「G3b」「有／無」）後，只有選項會存到系統。</li>
+<li>無法確認是同一位病人、或畫面格式不符時，該項目不帶入，並在畫面上說明原因。</li>
+</ul>
+<p class="hint" id="ver"></p>
+</main>
+<script src="config.js"></script>
+<script src="his-install.js"></script>
+</body>
+</html>

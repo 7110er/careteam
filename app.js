@@ -96,7 +96,7 @@
     return h('div', { cls: 'panel', style: { marginTop: '16px' } }, h('p', { cls: 'muted', text: '本機驗收模式（正式部署不會出現）' }), sel, h('button', { cls: 'btn', type: 'button', style: { marginTop: '8px' }, text: '以測試帳號登入', on: { click: function () { doLogin(CFG.devTokens[sel.value]); } } }));
   }
   function doLogin(tok) {
-    api('login', { idToken: tok }).then(function (d) { S.session = d.session; return api('whoami'); }).then(function (w) { S.info = w; S.me = w.me; sweepDrafts(); chrome(); route(); }).catch(function (e) { showLogin(e.message); });
+    api('login', { idToken: tok }).then(function (d) { S.session = d.session; return api('whoami'); }).then(function (w) { S.info = w; S.me = w.me; sweepDrafts(); chrome(); hisAfterLogin(); route(); }).catch(function (e) { showLogin(e.message); });
   }
 
   /* ---------- 外框 ---------- */
@@ -105,6 +105,7 @@
     $('hosp').textContent = S.info.hospital || CFG.hospitalName || '';
     var nav = clear($('nav')); nav.hidden = false;
     var items = [['#/', '今日'], ['#/notes', '本班病歷'], ['#/groups', '群組'], ['#/cal', '行事曆'], ['#/dash', '成效'], ['#/me', '我的']];
+    if (S.info.his && S.info.his.enabled) items.splice(1, 0, ['#/his', 'MVAS 帶入']);
     if (me.novice || true) items.push(['#/teach', '教學']);
     if (me.permission !== 'L1') items.push(['#/roster', '名單']);
     if (me.permission === 'L3') items.push(['#/admin', '系統']);
@@ -174,6 +175,7 @@
       case 'groups': return groupsPage(app, p[1] ? decodeURIComponent(p[1]) : '');
       case 'cal': return calendarPage(app);
       case 'report': return reportPage(app);
+      case 'his': return hisPage(app);
       default: location.hash = '#/';
     }
   }
@@ -335,9 +337,10 @@
   }
   function dzName(id) { var d = (S.info.diseases || []).filter(function (x) { return x.id === id; })[0]; return d ? d.name : id; }
 
-  function createForm(parent) {
+  function createForm(parent, preset) {
+    preset = preset || {};
     var f = h('section', { cls: 'panel' });
-    var v = { sex: '', setting: '門診', learner: '', literacy: '未評估', diseases: [] };
+    var v = { sex: preset.sex || '', setting: preset.setting || '門診', learner: '', literacy: '未評估', diseases: [] };
     var mrn = h('input', { type: 'text', id: 'cmrn' }), by = h('input', { type: 'text', id: 'cby', inputmode: 'numeric', maxlength: '4' }), title = h('input', { type: 'text', id: 'ctitle', placeholder: '例：陳先生' });
     var med = h('textarea', { id: 'cmed', placeholder: '可貼上藥單（藥師、醫師）' });
     var dzWrap = h('div');
@@ -364,11 +367,12 @@
       // 性別必選，不給預設（V15）
       if (!v.sex) { clear(err).appendChild(h('p', { cls: 'err', role: 'alert', text: '請選性別' })); return; }
       api('createPatient', { mrn: mrn.value, birthYear: by.value, sex: v.sex, title: title.value, setting: v.setting, learners: v.learner ? [{ type: v.learner, literacy: v.literacy, giver: true }] : [], literacy: v.literacy, diseases: v.diseases.map(function (d) { return { id: d, status: conf ? '已確認' : '自述未確認' }; }), medText: S.me.caps.indexOf('med_list') >= 0 ? med.value : '' })
-        .then(function (b) { S.b = b; S.draft = null; location.hash = '#/p/' + b.person.person_id; }).catch(function (e) { fail(e, err); });
+        .then(function (b) { S.b = b; S.draft = null; if (preset.onCreated) return preset.onCreated(b); location.hash = '#/p/' + b.person.person_id; }).catch(function (e) { fail(e, err); });
     } } }));
     f.appendChild(err);
+    if (preset.mrn) { mrn.value = preset.mrn; by.value = preset.by || ''; f.appendChild(h('p', { cls: 'hint', text: '病歷號、出生年與性別由 MVAS 帶入，請核對。' })); }
     parent.insertBefore(f, parent.firstChild);
-    mrn.focus();
+    (preset.mrn ? title : mrn).focus();
   }
 
   /* ---------- 備診（電腦前查病歷） ---------- */
@@ -379,13 +383,19 @@
       app.appendChild(ptitle(b));
       app.appendChild(h('p', { cls: 'lede', text: '只列出這次要從病歷查、而且已過期或從未填過的項目。有效期內的資料已折疊。' }));
       // v1.7.0 W01-B04（SYS-11）：本系統不接收檢驗數值，固定提示，不可關閉
-      app.appendChild(h('p', { cls: 'hint', role: 'note', 'data-fixed': 'critical', text: '本系統不讀取檢驗數值、不做危急值通報；危急值依院內危急值通報流程處理。' }));
-      var vals = {}, medChanges = null, dz = [];
+      app.appendChild(h('p', { cls: 'hint', role: 'note', 'data-fixed': 'critical', text: '本系統不儲存檢驗數值、不做危急值通報；MVAS 帶入的數值只在這個分頁換算成選項。危急值依院內危急值通報流程處理。' }));
+      var vals = {}, medChanges = null, dz = [], medSource = '';
       var due = b.elements_prep.filter(function (e) { return e.due; }), ok = b.elements_prep.filter(function (e) { return !e.due; });
       var form = h('div');
-      if (!due.length) form.appendChild(h('p', { cls: 'alert info', text: '這次沒有要從病歷查的項目。' }));
-      due.forEach(function (e) { form.appendChild(elementField(e, vals, null)); });
-      if (ok.length) form.appendChild(h('details', null, h('summary', { text: '已有資料（' + ok.length + '）' }), h('ul', null, ok.map(function (e) { return h('li', { text: e.name + '：' + e.current.value + '（' + roleNm(e.current.by_role) + ' ' + String(e.current.ts).slice(0, 10) + '）' }); }))));
+      function drawForm() {
+        clear(form);
+        if (!due.length) form.appendChild(h('p', { cls: 'alert info', text: '這次沒有要從病歷查的項目。' }));
+        due.forEach(function (e) { form.appendChild(elementField(e, vals, null)); });
+        if (ok.length) form.appendChild(h('details', null, h('summary', { text: '已有資料（' + ok.length + '）' }), h('ul', null, ok.map(function (e) { return h('li', { text: e.name + '：' + e.current.value + '（' + roleNm(e.current.by_role) + ' ' + String(e.current.ts).slice(0, 10) + '）' }); }))));
+      }
+      drawForm();
+      var mb = null;
+      if (S.his && S.his.pid === pid) app.appendChild(hisPanel(b, { vals: vals, dz: dz, redraw: drawForm, med: function (text, label) { medSource = label; if (mb && mb._fill) mb._fill(text, label); else toast('您的職類不做用藥核對；藥單請由藥師或醫師帶入'); } }));
       app.appendChild(form);
       var sus = b.diseases.filter(function (d) { return d.status === '疑似' || d.status === '自述未確認'; });
       if (sus.length && S.me.caps.indexOf('confirm_disease') >= 0) {
@@ -395,11 +405,11 @@
           app.appendChild(h('div', { cls: 'field' }, h('span', { cls: 'lab', text: d.name + '（' + d.status + (d.src ? '｜' + d.src : '') + '）' }), seg(['已確認', '排除'], null, function (s) { c.status = s; dz = dz.filter(function (x) { return x.id !== d.id; }).concat([c]); toast(d.name + '：' + s); })));
         });
       }
-      if (S.me.caps.indexOf('med_list') >= 0) app.appendChild(medBox(b, function (mc) { medChanges = mc; }));
+      if (S.me.caps.indexOf('med_list') >= 0) app.appendChild(mb = medBox(b, function (mc) { medChanges = mc; }));
       var err = h('div'); app.appendChild(err);
       setBar([h('div', { cls: 'msg', text: '備診資料只存為暫存，面對病人送出時才寫入；' + (b.prep ? '目前已有暫存。' : '72 小時未使用自動作廢。') }),
         h('button', { cls: 'btn', type: 'button', text: '存為暫存', on: { click: function () {
-          api('savePrep', { personId: pid, elements: vals, diseases: dz.filter(function (x) { return x.status; }), medChanges: medChanges || [] }).then(function () { toast('已存為暫存'); location.hash = '#/'; }).catch(function (e) { fail(e, err); });
+          api('savePrep', { personId: pid, elements: vals, diseases: dz.filter(function (x) { return x.status; }), medChanges: medChanges || [], medSource: medChanges && medChanges.length ? medSource : '' }).then(function () { toast('已存為暫存'); if (S.his && S.his.pid === pid) hisClear('已存為暫存，MVAS 帶入資料已清除'); location.hash = '#/'; }).catch(function (e) { fail(e, err); });
         } } })]);
     }).catch(function (e) { fail(e, app); });
   }
@@ -428,7 +438,7 @@
     return w;
   }
   function medBox(b, onSet) {
-    var w = h('section', null, h('h2', { text: '用藥核對' }));
+    var w = h('section', { id: 'medbox' }, h('h2', { text: '用藥核對' }));
     var ta = h('textarea', { 'aria-label': '貼上目前藥單', placeholder: '貼上目前藥單，每行一個品項' });
     var res = h('div');
     w.appendChild(h('p', { cls: 'muted', text: '目前 ' + b.meds.length + ' 項；' + (b.med_list_age_days === null ? '尚未核對' : '距上次核對 ' + Math.round(b.med_list_age_days) + ' 天') + (b.med_list_stale ? '（已過期）' : '') }));
@@ -452,7 +462,8 @@
       w.appendChild(h('details', null, h('summary', { text: '現行用藥與用途（' + b.meds.length + '）' }), ml));
     }
     w.appendChild(ta);
-    w.appendChild(h('button', { cls: 'btn ghost', type: 'button', text: '比對變更', on: { click: function () {
+    var cmp;
+    w.appendChild(cmp = h('button', { cls: 'btn ghost', type: 'button', text: '比對變更', on: { click: function () {
       api('importMeds', { personId: b.person.person_id, text: ta.value }).then(function (d) {
         clear(res);
         var ch = d.parsed.filter(function (m) { return m.change === '新增'; }).map(function (m) { return { med_id: m.med_id, change: '新增', raw: m.raw }; })
@@ -464,6 +475,8 @@
       }).catch(function (e) { fail(e, res); });
     } } }));
     w.appendChild(res);
+    // v1.32.0：HIS 帶入藥單 → 放進同一個核對框並比對（仍由使用者確認新增與停用）
+    w._fill = function (text, label) { ta.value = text; w.setAttribute('data-src', label || ''); cmp.click(); w.scrollIntoView({ block: 'start' }); };
     return w;
   }
   function ptitle(b) {
@@ -657,16 +670,19 @@
     }
     function draw() {
       var r = st.tri; clear(card);
-      var red = r.route === '紅旗';
+      var red = r.route === '紅旗', day = r.route === '當天';
       var acts = h('div', { cls: 'inline pq-acts' });
       if (red) card.appendChild(h('p', { cls: 'alert high', role: 'alert', text: '病人描述的情況可能需要立即求助，先照下面的求助句處理。' }));
+      // v1.33.0 B00（WO-005／WO-006）：當天層級——先給求助句（當天層展開），可初答時再給一般答案
+      if (day) card.appendChild(h('p', { cls: 'alert mid', role: 'alert', text: '病人描述的情況今天就要處理：先照下面的求助句，當天聯絡' + (r.owner_name || '主責') + '。' }));
+      if ((red || day) && r.help) card.appendChild(helpTiers(r.help, r.heads, red));
       if (r.offline) card.appendChild(h('p', { cls: 'alert mid', role: 'status', text: '網路不穩：顯示的是開啟病人頁時載入的內容。按鈕會先存在這台裝置，連線後按「重送」。' }));
       if (r.answer) card.appendChild(h('div', { cls: 'pq-say' }, h('span', { cls: 'lab', text: '可以這樣回答' }), h('p', { cls: 'pq-answer', text: r.answer }), r.will_followup ? h('p', { cls: 'pq-next', text: '我能說到這裡，' + r.owner_name + (P.texts.will_reply || '會再和您說明') + '。' }) : null));
       // v1.2.2（三視窗複審 CW01-014）：接球句是承諾，只在「轉問」已寫入（有主責、期限、逾期保底）後才給醫事人員說出
-      else if (r.catch_text && !red) card.appendChild(h('div', { cls: 'pq-say' }, h('span', { cls: 'lab', text: r.route === '不代答' || r.route === '知情' ? '這一題由' + r.owner_name + '回答' : '目前沒有可直接回答的內容' }), h('p', { cls: 'pq-hint', text: '請按「轉問' + r.owner_name + '」，送出後畫面會給您要告訴病人的話。主責本人可當面說明。' })));
-      if (red) card.appendChild(acts);
-      if (r.help) card.appendChild(helpTiers(r.help, r.heads, red));
-      if (r.answer && !red) { var chip = pqAskElement(b, sel.qa); if (chip) card.appendChild(chip); }
+      else if (r.catch_text && !red && !day) card.appendChild(h('div', { cls: 'pq-say' }, h('span', { cls: 'lab', text: r.route === '不代答' || r.route === '知情' ? '這一題由' + r.owner_name + '回答' : '目前沒有可直接回答的內容' }), h('p', { cls: 'pq-hint', text: '請按「轉問' + r.owner_name + '」，送出後畫面會給您要告訴病人的話。主責本人可當面說明。' })));
+      if (red || day) card.appendChild(acts);
+      if (r.help && !red && !day) card.appendChild(helpTiers(r.help, r.heads, false));
+      if (r.answer && !red && !day) { var chip = pqAskElement(b, sel.qa); if (chip) card.appendChild(chip); }
       if (r.answer && (sel.qa && sel.qa.limit || r.due_text)) card.appendChild(h('p', { cls: 'pq-staff' }, h('span', { cls: 'chip', text: '醫事端' }), ' ' + [sel.qa && sel.qa.limit ? '說到哪：' + sel.qa.limit : '', '轉問期限：' + r.due_text].filter(Boolean).join('｜')));
       if (sel.qa && (sel.qa.pro.length || sel.qa.sources.length)) card.appendChild(h('details', { cls: 'pq-pro' }, h('summary', { text: '專業要點與依據（醫事端）' }),
         sel.qa.pro.length ? h('ul', null, sel.qa.pro.map(function (x) { return h('li', { text: x }); })) : null,
@@ -688,7 +704,7 @@
         var txt = '［病人提問，不含病人資訊］' + (qt.name || '') + (topicName ? '／' + topicName : '') + (sel.qa ? '：' + sel.qa.ask : '') + '。有人熟悉嗎？';
         api('group.send', { groupId: 'ROLE:' + S.me.acting_role, type: '提問', text: txt }).then(function () { toast('已送到本職類群組'); }).catch(fail);
       } } }));
-      if (!red) card.appendChild(acts);
+      if (!red && !day) card.appendChild(acts);
     }
     function drawReply() {
       var box = h('div', { cls: 'panel pq-reply' }, h('h3', { text: '和病人約好的回覆方式' }));
@@ -761,7 +777,7 @@
   /** 承接：病人的提問待回覆／待告知（14.2 閉環） */
   function pqOpenPanel(b) {
     var L = (b.pq && b.pq.open) || [], R = (b.pq && b.pq.recent) || []; if (!L.length && !R.length) return null;
-    var name = function (x) { var q = b.pq.qa.filter(function (y) { return y.qa_id === x.qa_id; })[0]; var t = b.pq.qtypes.filter(function (y) { return y.id === x.qtype; })[0]; return (q && q.ask) || ((t ? t.name : x.qtype) + (x.text ? '：' + x.text : '')); };
+    var name = function (x) { var q = b.pq.qa.filter(function (y) { return y.qa_id === x.qa_id; })[0]; var t = b.pq.qtypes.filter(function (y) { return y.id === x.qtype; })[0]; return ((q && q.ask) || ((t ? t.name : x.qtype) + (x.text ? '：' + x.text : ''))) + (x.asker === '照顧者' ? '（照顧者提問）' : ''); }; // v1.34.1 C-D13
     var recentBox = R.length ? h('div', null, h('ul', null, R.map(function (x) { return h('li', null, name(x), h('span', { cls: 'muted', text: '｜' + x.by_role_name + ' ' + String(x.ts).slice(5, 10) + ' ' + x.status })); }))) : null;
     if (!L.length) return h('details', { cls: 'panel pq-recent' }, h('summary', { text: '病人上次問過（' + R.length + '）' }), recentBox);
     return h('section', { cls: 'panel pq-open', 'aria-label': '病人的提問' }, h('h2', { text: '病人問過、還沒告訴病人（' + L.length + '）' }), h('ul', { cls: 'list' }, L.map(function (x) {
@@ -2083,6 +2099,178 @@
         d.warnings.length > 50 ? h('p', { cls: 'hint', text: '錯誤全部列出；警告只顯示前 50 筆（共 ' + d.warnings.length + ' 筆），完整清單見內容建置報告。' }) : null,
         h('ul', null, d.errors.concat(d.warnings.slice(0, 50)).map(function (l) { return h('li', { text: l }); })))); })
       .catch(function (e) { if (alive()) fail(e, _ap); });
+  }
+
+  /* ---------- v1.32.0 MVAS HIS 帶入（藍圖第 70 章） ----------
+   * 書籤（his_bookmark.js）在 MVAS 分頁擷取 → postMessage／交換碼 → 本頁驗證（來源、目標、版本、雜湊、識別資料、時效）
+   * → 綁定到已開啟或依病歷號開啟的病人（性別、年齡核對）→ 備診頁逐項「採用」才寫入；數值只在本頁換算成選項。 */
+  var HISJ = window.CareTeamHIS;
+  try { window.name = 'careteam_main'; } catch (e) { /* 只用於書籤找回本分頁 */ }
+  function hisCfg() { return (S.info && S.info.his) || null; }
+  function hisMax() { var c = hisCfg(); return (c && c.max_minutes) || 15; }
+  function hisClear(msg) { S.his = null; S.hisSeen = {}; if (msg) toast(msg); }
+  function sha256Hex(str) {
+    if (!(window.crypto && crypto.subtle && window.TextEncoder)) return Promise.resolve('');
+    return crypto.subtle.digest('SHA-256', new TextEncoder().encode(str)).then(function (b) { return Array.prototype.map.call(new Uint8Array(b), function (x) { return ('0' + x.toString(16)).slice(-2); }).join(''); });
+  }
+  /** 驗證並收下交換包；origin＝'code' 表示由交換碼貼上 */
+  function hisAccept(pkt, origin) {
+    if (!HISJ) return Promise.resolve({ ok: false, error: '網頁缺少 his.js，請依部署指南更新' });
+    var c = hisCfg();
+    if (c && !c.enabled) return Promise.resolve({ ok: false, error: 'HIS 帶入已由系統管理者停用' });
+    if (c && origin !== 'code' && c.origins.indexOf(origin) < 0) return Promise.resolve({ ok: false, error: '來源網址不在允許清單（設定 his_origins）' });
+    var err = HISJ.validate(pkt); if (err) return Promise.resolve({ ok: false, error: err });
+    if (!HISJ.fresh(pkt, hisMax())) return Promise.resolve({ ok: false, error: '資料擷取時間超過 ' + hisMax() + ' 分鐘或時間不合理，請重新按書籤' });
+    var want = pkt.integrity && pkt.integrity.sha256;
+    return sha256Hex(HISJ.digestInput(pkt)).then(function (got) {
+      if (!want || !got || want !== got) return { ok: false, error: '資料完整性核對不符，已拒收（請重新按書籤）' };
+      S.hisSeen = S.hisSeen || {};
+      if (S.hisSeen[want]) return { ok: true, msg: '已收到（重送）' };
+      S.hisSeen[want] = 1;
+      S.his = { pkt: pkt, origin: origin, at: Date.now(), pid: null, sha: want };
+      if (!S.session) return { ok: true, msg: '請先登入 CareTeam' };
+      if (location.hash === '#/his') route(); else location.hash = '#/his';
+      return { ok: true, msg: '請在 CareTeam 分頁確認病人' };
+    });
+  }
+  function hisAfterLogin() {
+    var c = hisCfg();
+    if (S.his && c && (!c.enabled || (S.his.origin !== 'code' && c.origins.indexOf(S.his.origin) < 0))) { hisClear('收到的 MVAS 資料來源不在允許清單，已清除'); return; }
+    if (S.his && !S.his.pid) location.hash = '#/his';
+  }
+  window.addEventListener('message', function (e) {
+    if (!e.data || e.data.type !== 'careteam_his_v1') return;
+    hisAccept(e.data.packet, e.origin).then(function (r) {
+      try { e.source.postMessage({ type: 'careteam_his_ack', ok: r.ok, msg: r.msg || '', error: r.error || '' }, e.origin); } catch (x) { /* 對方已關閉 */ }
+      if (!r.ok && S.session) toast(r.error);
+    });
+  });
+  setInterval(function () { if (S.his && Date.now() - S.his.at > hisMax() * 60000) { hisClear('MVAS 帶入資料超過 ' + hisMax() + ' 分鐘，已自動清除'); if (location.hash === '#/his') route(); } }, 30000);
+
+  function hisSummary(P) {
+    var m = P.meds || {}, n = function (x) { return x && x.captured ? x.lines.length + ' 項' : '未讀到' + (x && x.reason ? '（' + x.reason + '）' : ''); };
+    var mins = Math.max(0, Math.round((Date.now() - Date.parse(P.captured_at)) / 60000));
+    var pt = P.patient || {};
+    return h('section', { cls: 'panel his-sum' },
+      h('h3', { text: 'MVAS 擷取（' + mins + ' 分鐘前，書籤 ' + (P.extractor_version || '') + '）' }),
+      h('ul', null,
+        h('li', { text: '病人：床號 ' + (pt.bed || '未讀到') + '｜性別 ' + (pt.sex === 'M' ? '男' : pt.sex === 'F' ? '女' : '未讀到') + '｜' + (pt.age === null || pt.age === undefined ? '年齡未讀到' : pt.age + ' 歲') + (P.ident ? '｜病歷號末四碼 ' + String(P.ident.mrn).slice(-4) : '') }),
+        h('li', { text: '用藥：住院長期 ' + n(m.inpatient) + '；出院帶藥 ' + n(m.discharge) + '；最近一次門診 ' + n(m.opd) + (m.opd && m.opd.d_ago !== null && m.opd.d_ago !== undefined ? '（' + Math.round(m.opd.d_ago) + ' 天前）' : '') }),
+        h('li', { text: '檢驗（一年內）：' + ((P.labs && P.labs.items) || []).length + ' 筆' + (P.labs && P.labs.captured ? '' : '（未完整讀取' + (P.labs && P.labs.reason ? '：' + P.labs.reason : '') + '）') + '；血糖值 ' + ((P.poct && P.poct.items) || []).length + ' 筆；身高體重 ' + (P.body && P.body.weight_kg ? '有' : '未讀到') }),
+        h('li', { text: '住院診斷：診斷碼 ' + ((P.dx && P.dx.codes) || []).length + ' 個' })),
+      (P.notes || []).length ? h('details', null, h('summary', { text: '擷取說明（' + P.notes.length + '）' }), h('ul', null, P.notes.map(function (x) { return h('li', { text: x }); }))) : null,
+      hisDetail(P));
+  }
+  /** 擷取明細（逐項與 MVAS 畫面核對用；只在本分頁顯示，不送伺服器、不儲存） */
+  function hisDetail(P) {
+    var m = P.meds || {}, last = {};
+    ((P.labs && P.labs.items) || []).forEach(function (x) { var d = Number(x.h_ago); if (!last[x.code] || d < last[x.code].h) last[x.code] = { v: x.value, h: d, n: (last[x.code] ? last[x.code].n : 0) + 1 }; else last[x.code].n++; });
+    var medList = function (k, t) { var x = m[k]; return h('div', null, h('h4', { text: t + (x && x.captured ? '（' + x.lines.length + '）' : '（未讀到）') }), x && x.lines.length ? h('ol', null, x.lines.map(function (l) { return h('li', { text: l }); })) : null); };
+    return h('details', { cls: 'his-detail' }, h('summary', { text: '擷取明細（與 MVAS 畫面逐項核對；不儲存）' }),
+      medList('inpatient', '住院長期醫令'), medList('discharge', '出院帶藥'), medList('opd', '最近一次門診處方'),
+      h('h4', { text: '檢驗（每個代碼最近一筆）' }),
+      Object.keys(last).length ? rtable(['代碼', '最近值', '距擷取', '一年內筆數'], Object.keys(last).sort().map(function (k) { return h('tr', null, [k, last[k].v, (last[k].h < 24 ? Math.round(last[k].h) + ' 小時' : Math.round(last[k].h / 24) + ' 天'), String(last[k].n)].map(function (c, i) { return h('td', { cls: i ? 'num' : '', text: c }); })); })) : h('p', { cls: 'muted', text: '無' }),
+      h('p', { text: '血糖值頁：' + (((P.poct && P.poct.items) || []).map(function (x) { return x.value + '（' + Math.round(x.d_ago) + ' 天前）'; }).join('、') || '無') }),
+      h('p', { text: '身高 ' + ((P.body && P.body.height_cm) || '未讀到') + ' cm；體重 ' + ((P.body && P.body.weight_kg) || '未讀到') + ' kg' }),
+      h('p', { text: '診斷碼：' + (((P.dx && P.dx.codes) || []).join('、') || '無') }));
+  }
+  function hisBind(b, out) {
+    var chk = HISJ.identityCheck(S.his.pkt, b.person);
+    if (!chk.ok) { clear(out).appendChild(h('div', { cls: 'alert high', role: 'alert' }, h('p', { text: '核對不符，未帶入：' }), h('ul', null, chk.reasons.map(function (r) { return h('li', { text: r }); })), h('p', { text: '請確認 MVAS 與 CareTeam 開的是同一位病人。' }))); return; }
+    S.his.pid = b.person.person_id; if (S.his.pkt.ident) S.his.pkt.ident = { mrn_tail: String(S.his.pkt.ident.mrn).slice(-4), birth_year: S.his.pkt.ident.birth_year };
+    S.b = b; location.hash = '#/prep/' + b.person.person_id;
+  }
+  function hisPage(app) {
+    app.appendChild(h('h1', { text: 'MVAS 帶入' }));
+    var c = hisCfg();
+    if (c && !c.enabled) { app.appendChild(h('p', { cls: 'alert mid', text: 'HIS 帶入已由系統管理者停用（設定 his_enabled）。' })); return; }
+    if (!S.his) {
+      app.appendChild(h('p', { cls: 'lede', text: '在院內電腦開 MVAS 病人頁，按「CareTeam 擷取」書籤，資料會出現在這裡。書籤安裝：' }));
+      app.appendChild(h('p', null, h('a', { cls: 'btn ghost', href: 'his.html', target: '_blank', rel: 'noopener', text: '開啟書籤安裝頁' })));
+      var ta = h('textarea', { id: 'hiscode', 'aria-label': '貼上交換碼', placeholder: 'CARETEAM1:…' }), out = h('div');
+      app.appendChild(h('div', { cls: 'field' }, h('label', { for: 'hiscode', text: '書籤無法自動送達時：貼上交換碼' }), ta));
+      app.appendChild(h('button', { cls: 'btn', type: 'button', text: '讀取交換碼', on: { click: function () {
+        var pkt; try { pkt = HISJ.decodeCode(ta.value); } catch (e) { clear(out).appendChild(h('p', { cls: 'err', role: 'alert', text: e.message })); return; }
+        hisAccept(pkt, 'code').then(function (r) { ta.value = ''; if (!r.ok) clear(out).appendChild(h('p', { cls: 'err', role: 'alert', text: r.error })); else route(); });
+      } } }));
+      app.appendChild(out); return;
+    }
+    var P = S.his.pkt, out2 = h('div');
+    app.appendChild(hisSummary(P));
+    var act = h('section', { cls: 'panel' }, h('h3', { text: '帶入哪一位病人' }));
+    if (P.ident && P.ident.mrn) {
+      var sSel = h('select', { id: 'hisset', 'aria-label': '場域' }, [h('option', { value: '', text: '沿用目前場域' })].concat(S.info.enums.SETTING.map(function (x) { return h('option', { value: x, text: x }); })));
+      act.appendChild(h('div', { cls: 'inline' }, h('div', { cls: 'field' }, h('label', { for: 'hisset', text: '場域' }), sSel),
+        h('button', { cls: 'btn', type: 'button', text: '開啟這位病人（末四碼 ' + String(P.ident.mrn).slice(-4) + '）', on: { click: function () {
+          api('openPatient', { mrn: P.ident.mrn, birthYear: P.ident.birth_year, setting: sSel.value }).then(function (b) {
+            if (!b.found && !b.person) {
+              clear(out2).appendChild(h('p', { cls: 'alert mid', text: '這位病人尚未建檔。' }));
+              createForm(out2, { mrn: P.ident.mrn, by: P.ident.birth_year, sex: P.patient.sex === 'M' ? '男' : P.patient.sex === 'F' ? '女' : '', setting: sSel.value || '住院', onCreated: function (nb) { hisBind(nb, out2); } });
+              return;
+            }
+            hisBind(b, out2);
+          }).catch(function (e) { fail(e, out2); });
+        } } })));
+    }
+    if (S.b && S.b.person) act.appendChild(h('div', { cls: 'inline' }, h('span', { text: '目前開啟：' + (S.b.person.title || '未填稱謂') + '　' + S.b.person.tail }),
+      h('button', { cls: 'btn ' + (P.ident ? 'ghost' : ''), type: 'button', text: '帶入目前開啟的病人', on: { click: function () { api('recomputeQueue', { personId: S.b.person.person_id }).then(function (b) { hisBind(b, out2); }).catch(function (e) { fail(e, out2); }); } } })));
+    if (!(P.ident && P.ident.mrn) && !(S.b && S.b.person)) act.appendChild(h('p', { cls: 'hint', text: '這份資料不含病歷號。請先在「今日名單」開啟這位病人（備診或床邊），再回到 MVAS 按一次書籤；或改用「含病歷號」書籤。' }));
+    act.appendChild(h('button', { cls: 'btn quiet', type: 'button', text: '清除這份資料', on: { click: function () { hisClear('已清除'); route(); } } }));
+    app.appendChild(act); app.appendChild(out2);
+  }
+  /** 備診頁的帶入面板：用藥、疑似疾病、評估要素建議；每項由使用者採用 */
+  function hisPanel(b, ctx) {
+    var P = S.his.pkt, have = {}; (b.diseases || []).forEach(function (d) { have[d.id] = 1; });
+    var sg = HISJ.suggest(P, hisCfg() || {}, b.his_targets || [], { setting: b.setting, haveDiseases: have });
+    var w = h('section', { cls: 'panel his-panel', 'aria-label': 'MVAS 帶入' });
+    w.appendChild(h('h2', { text: 'MVAS 帶入（逐項確認後才寫入）' }));
+    var chk = HISJ.identityCheck(P, b.person);
+    if (!chk.ok) { w.appendChild(h('p', { cls: 'alert high', role: 'alert', text: '核對不符，停止帶入：' + chk.reasons.join('；') })); return w; }
+    w.appendChild(h('p', { cls: 'hint', text: '床號 ' + ((P.patient || {}).bed || '未讀到') + '，性別與年齡相符。數值只在這個分頁換算成選項，不會存到系統。' }));
+    // 用藥
+    var labels = { inpatient: '住院長期醫令', discharge: '出院帶藥', opd: '最近一次門診處方' }, pick = sg.medDefault;
+    var mw = h('div', { cls: 'field' }, h('span', { cls: 'lab', text: '藥單來源' }));
+    var opts = Object.keys(labels).filter(function (k) { return sg.meds[k] && sg.meds[k].captured; });
+    if (!opts.length) mw.appendChild(h('p', { cls: 'muted', text: '書籤沒有讀到藥單。' }));
+    else {
+      if (opts.indexOf(pick) < 0) pick = opts[0];
+      var segBox = h('div');
+      var drawSeg = function () { clear(segBox).appendChild(seg(opts.map(function (k) { return { v: k, t: labels[k] + '（' + sg.meds[k].lines.length + '）' }; }), pick, function (k) { pick = k; drawSeg(); }, '', '藥單來源')); };
+      drawSeg(); mw.appendChild(segBox);
+      mw.appendChild(h('button', { cls: 'btn ghost', type: 'button', text: '放進用藥核對並比對', on: { click: function () { var L = sg.meds[pick].lines; if (!L.length) { toast(labels[pick] + '是空的'); return; } ctx.med(L.join('\n'), labels[pick]); } } }));
+    }
+    w.appendChild(mw);
+    // 疑似疾病：按下即寫入（疑似不需確認權限；已確認走既有確認），之後重算本頁，評估建議依新疾病更新
+    if (sg.diseases.length) {
+      var conf = S.me.caps.indexOf('confirm_disease') >= 0;
+      w.appendChild(h('h3', { text: '診斷建議（按下即記錄；評估建議會依疾病更新）' }));
+      var ul = h('ul', { cls: 'list' });
+      var reload = function () { toast('已記錄'); route(); };
+      sg.diseases.forEach(function (d) {
+        ul.appendChild(h('li', null, h('div', { cls: 'main' }, h('div', { cls: 't', text: dzName(d.id) }), h('div', { cls: 'muted', text: '依 ' + d.via })),
+          h('button', { cls: 'btn quiet', type: 'button', text: '列為疑似', on: { click: function () { api('his.suspect', { personId: b.person.person_id, ids: [d.id], setting: b.setting }).then(reload).catch(function (e) { toast(e.message); }); } } }),
+          conf ? h('button', { cls: 'btn quiet', type: 'button', text: '已確認', on: { click: function () { api('confirmDisease', { personId: b.person.person_id, items: [{ id: d.id, status: '已確認' }] }).then(reload).catch(function (e) { toast(e.message); }); } } }) : null));
+      });
+      w.appendChild(ul);
+    }
+    // 評估要素
+    var mine = sg.elements.filter(function (x) { return x.mine; }), others = sg.elements.filter(function (x) { return !x.mine; });
+    if (sg.elements.length) {
+      w.appendChild(h('h3', { text: '評估建議' }));
+      var el = h('ul', { cls: 'list' });
+      mine.forEach(function (x) {
+        var st = h('span', { cls: 'muted', text: x.same ? '　與目前紀錄相同' : '' });
+        el.appendChild(h('li', { 'data-his': x.id }, h('div', { cls: 'main' }, h('div', { cls: 't', text: x.name + '：' + x.value }), h('div', { cls: 'muted', text: '依 ' + x.basis })), st,
+          h('button', { cls: 'btn quiet', type: 'button', text: '採用', on: { click: function () { ctx.vals[x.id] = { value: x.value, src: 'HIS' }; st.textContent = '　已採用'; ctx.redraw(); } } }),
+          h('button', { cls: 'btn quiet', type: 'button', text: '不採用', on: { click: function () { if (ctx.vals[x.id] && ctx.vals[x.id].src === 'HIS') delete ctx.vals[x.id]; st.textContent = '　不採用'; ctx.redraw(); } } })));
+      });
+      others.forEach(function (x) { el.appendChild(h('li', null, h('div', { cls: 'main' }, h('div', { cls: 't', text: x.name + '：' + x.value }), h('div', { cls: 'muted', text: '依 ' + x.basis + '；由 ' + x.filler.map(roleNm).join('、') + ' 填寫' })))); });
+      w.appendChild(el);
+    }
+    var nd = sg.noData.filter(function (x) { return x.mine !== false; });
+    if (nd.length) w.appendChild(h('details', null, h('summary', { text: '未帶入、須人工評估（' + nd.length + '）' }), h('ul', null, nd.map(function (x) { return h('li', { text: x.name + '：' + x.why }); }))));
+    w.appendChild(h('button', { cls: 'btn quiet', type: 'button', text: '清除 MVAS 資料', on: { click: function () { hisClear('已清除'); route(); } } }));
+    return w;
   }
 
   /* ---------- 啟動 ---------- */
