@@ -1,4 +1,5 @@
 /* CareTeam 前端（原生 JS；不拼接 HTML，所有文字以 textContent 輸出） */
+var CLIENT_VERSION_ = '1.37.2'; // v1.37.2：版本隨網頁程式碼發佈（不再依 config.js 的 clientVersion，部署時不必改 config.js）；須與後端 APP_VERSION 主次版號一致（測試 b104）
 (function () {
   'use strict';
   var CFG = window.CARETEAM_CONFIG || {};
@@ -22,6 +23,10 @@
   function add(el, c) { if (c === null || c === undefined || c === false) return; if (Array.isArray(c)) c.forEach(function (x) { add(el, x); }); else el.appendChild(typeof c === 'string' || typeof c === 'number' ? document.createTextNode(String(c)) : c); }
   function $(id) { return document.getElementById(id); }
   function clear(el) { while (el.firstChild) el.removeChild(el.firstChild); return el; }
+  /* v1.35.7 A73-03：路由憑證。非同步回應寫入畫面或全域狀態前，須確認仍在同一次路由 */
+  function routeToken() { return S.rseq || 0; }
+  function routeAlive(t) { return t === (S.rseq || 0); }
+  function curView() { var m = $('app'); return (m && m.querySelector('.route-view')) || m; }
   function toast(msg) { var t = h('div', { cls: 'toast', role: 'status', text: msg }); document.body.appendChild(t); setTimeout(function () { t.remove(); }, 3500); }
   function uid() { return 'k' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10); }
   function seg(options, value, onPick, cls, label) {
@@ -48,18 +53,28 @@
 
   /* ---------- API ---------- */
   var busy = false;
+  /** v1.36.1 A73-16：全站讀取提示。300 ms 後仍在等才顯示，避免閃爍；超過 15 秒改說明可先離開 */
+  var BUSY = { n: 0, t0: 0, timer: null };
+  function busyTick(d) {
+    BUSY.n = Math.max(0, BUSY.n + d);
+    var el = $('busy');
+    if (!el) { el = h('div', { id: 'busy', cls: 'busy', role: 'status', 'aria-live': 'polite', hidden: true }); document.body.appendChild(el); }
+    if (BUSY.n && !BUSY.timer) { BUSY.t0 = Date.now(); BUSY.timer = setInterval(function () { var s = (Date.now() - BUSY.t0) / 1000; if (s >= 0.3) { el.hidden = false; el.textContent = s >= 15 ? '仍在計算，可以先離開這一頁，完成後再回來看' : '讀取中…'; } }, 300); }
+    if (!BUSY.n) { clearInterval(BUSY.timer); BUSY.timer = null; el.hidden = true; el.textContent = ''; }
+  }
   function api(action, payload, opt) {
     opt = opt || {};
-    var body = { action: action, payload: payload || {}, session: S.session, clientVersion: CFG.clientVersion || '1.0.0' };
+    var body = { action: action, payload: payload || {}, session: S.session, clientVersion: CLIENT_VERSION_ };
     if (opt.idemKey) body.idemKey = opt.idemKey;
+    busyTick(1);
     return fetch(CFG.apiUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body), redirect: 'follow' })
-      .then(function (r) { $('offline').hidden = true; return r.json(); })
+      .then(function (r) { busyTick(-1); $('offline').hidden = true; return r.json(); }, function (e) { busyTick(-1); throw e; })
       .catch(function () { $('offline').hidden = false; throw { code: 'NETWORK', message: '網路連線失敗，資料仍在這個分頁，請按重送' }; })
       .then(function (r) {
         if (r.ok) return r.data;
         var e = r.error || { code: 'SERVER_ERROR', message: '未知錯誤' };
         if (e.code === 'BUSY' && (opt.retry || 0) < 3) return new Promise(function (res) { setTimeout(res, 1200); }).then(function () { return api(action, payload, Object.assign({}, opt, { retry: (opt.retry || 0) + 1 })); });
-        if (e.code === 'UNAUTHENTICATED' && action !== 'login') { S.session = ''; dropAllDrafts(); showLogin(e.message); }
+        if (e.code === 'UNAUTHENTICATED' && action !== 'login') { S.session = ''; sessKeep(''); if (action === 'whoami') throw e; dropAllDrafts(); showLogin(e.message); }
         if (e.code === 'VERSION_MISMATCH') { clear($('app')).appendChild(h('div', { cls: 'alert high', text: e.message })); }
         if (e.code === 'READONLY') { if (S.me) S.me.readonly = e.message; roBanner(); }
         throw e;
@@ -88,7 +103,7 @@
   }
   function initGsi() {
     google.accounts.id.initialize({ client_id: CFG.googleClientId, callback: function (r) { doLogin(r.credential); } });
-    google.accounts.id.renderButton($('gsi'), { theme: 'outline', size: 'large', text: 'signin_with', locale: 'zh-TW' });
+    google.accounts.id.renderButton($('gsi'), { theme: 'outline', size: 'large', text: 'signin_with', locale: 'zh-TW', width: 280 }); // v1.36.2 A73-18：固定寬度，窄畫面不放大
   }
   /** 僅本機驗收伺服器提供 devTokens；正式 config.js 不含此欄 */
   function devLogin() {
@@ -96,7 +111,18 @@
     return h('div', { cls: 'panel', style: { marginTop: '16px' } }, h('p', { cls: 'muted', text: '本機驗收模式（正式部署不會出現）' }), sel, h('button', { cls: 'btn', type: 'button', style: { marginTop: '8px' }, text: '以測試帳號登入', on: { click: function () { doLogin(CFG.devTokens[sel.value]); } } }));
   }
   function doLogin(tok) {
-    api('login', { idToken: tok }).then(function (d) { S.session = d.session; return api('whoami'); }).then(function (w) { S.info = w; S.me = w.me; sweepDrafts(); chrome(); hisAfterLogin(); route(); }).catch(function (e) { showLogin(e.message); });
+    api('login', { idToken: tok }).then(function (d) { S.session = d.session; sessKeep(d.session); return api('whoami'); }).then(function (w) { S.info = w; S.me = w.me; sweepDrafts(); chrome(); hisAfterLogin(); route(); }).catch(function (e) { sessKeep(''); showLogin(e.message); });
+  }
+  /** v1.36.2 A73-15：重新整理不登出。憑證只存在本分頁 sessionStorage（關閉分頁即消失），伺服器端逾時與撤銷照舊生效 */
+  var SESS_KEY = 'careteam.session';
+  function sessKeep(v) { try { if (v) sessionStorage.setItem(SESS_KEY, v); else sessionStorage.removeItem(SESS_KEY); } catch (e) { } }
+  function sessResume() {
+    var v = ''; try { v = sessionStorage.getItem(SESS_KEY) || ''; } catch (e) { }
+    if (!v) return false;
+    S.session = v;
+    clear($('app')).appendChild(h('p', { cls: 'muted', role: 'status', text: '恢復登入中…' }));
+    api('whoami').then(function (w) { S.info = w; S.me = w.me; sweepDrafts(); chrome(); hisAfterLogin(); route(); }).catch(function (e) { S.session = ''; sessKeep(''); showLogin(e && e.code === 'UNAUTHENTICATED' ? '登入已逾時，請重新登入。' : ''); });
+    return true;
   }
 
   /* ---------- 外框 ---------- */
@@ -110,14 +136,18 @@
     if (me.permission !== 'L1') items.push(['#/roster', '名單']);
     if (me.permission === 'L3') items.push(['#/admin', '系統']);
     if (me.sign_scope && me.sign_scope.length) items.push(['#/sign', '簽核確認']);
-    items.forEach(function (x) { nav.appendChild(h('a', { href: x[0] }, x[1], h('span', { cls: 'badge', 'data-badge': x[0], hidden: true }))); });
+    // v1.36.1 A73-17：窄畫面（<960 px）只顯示主要 5 項，其餘收進「更多」；寬畫面全部並列
+    var PRIMARY = ['#/', '#/notes', '#/groups', '#/cal', '#/dash'];
+    items.forEach(function (x) { nav.appendChild(h('a', { href: x[0], cls: PRIMARY.indexOf(x[0]) >= 0 ? 'nav-1' : 'nav-2', on: { click: function () { nav.classList.remove('open'); var mb = $('navmore'); if (mb) mb.setAttribute('aria-expanded', 'false'); } } }, x[1], h('span', { cls: 'badge', 'data-badge': x[0], hidden: true }))); });
+    var moreBtn = h('button', { id: 'navmore', cls: 'btn quiet nav-more', type: 'button', 'aria-expanded': 'false', 'aria-controls': 'nav', text: '更多', on: { click: function () { var o = nav.classList.toggle('open'); moreBtn.setAttribute('aria-expanded', String(o)); } } });
+    nav.appendChild(moreBtn);
     startPoll();
     var who = clear($('who')); who.hidden = false;
     var roles = me.tester ? S.info.roles.map(function (r) { return r.id; }) : me.roles;
     var sel = h('select', { 'aria-label': '目前職類', on: { change: function () { api('switchRole', { role: sel.value }).then(function (d) { S.session = d.session; S.me = d.me; chrome(); route(); }).catch(fail); } } },
       roles.map(function (r) { var nm = (S.info.roles.filter(function (x) { return x.id === r; })[0] || {}).name || r; return h('option', { value: r, selected: r === me.acting_role, text: nm }); }));
     who.appendChild(h('span', { text: me.name }));
-    who.appendChild(h('button', { cls: 'btn quiet', type: 'button', id: 'logout', text: '登出', on: { click: function () { dropAllDrafts(); S.session = ''; S.me = null; S.b = null; S.draft = null; showLogin('已登出。'); } } }));
+    who.appendChild(h('button', { cls: 'btn quiet', type: 'button', id: 'logout', text: '登出', on: { click: function () { dropAllDrafts(); S.session = ''; sessKeep(''); S.me = null; S.b = null; S.draft = null; showLogin('已登出。'); } } }));
     if (roles.length > 1) who.appendChild(sel); else who.appendChild(h('span', { cls: 'chip', text: me.acting_role_name }));
     roBanner();
     var tb = $('testbar');
@@ -157,7 +187,10 @@
     navMark(); setBar(null);
     var pqs = $('pqsheet'); if (pqs) pqs.remove(); document.body.classList.remove('pq-open');
     if (p[0] !== 'p') { S.pview = null; document.body.classList.remove('pview'); }
-    var app = clear($('app')); app.focus();
+    // v1.35.7 A73-03：每次換頁建立新的檢視容器；換頁後晚到的回應只會寫進已脫離畫面的舊容器
+    S.rseq = (S.rseq || 0) + 1; S._vbShown = false;
+    var main = clear($('app')); main.focus();
+    var app = h('div', { cls: 'route-view', 'data-rseq': String(S.rseq) }); main.appendChild(app);
     if (S.draft && p[0] !== 'p' && p[0] !== 'handout') { /* 保留草稿 */ }
     switch (p[0]) {
       case '': return home(app);
@@ -269,8 +302,8 @@
         var gs = d.groups.filter(function (g) { return g.kind === kind; }); if (!gs.length) return null;
         var j = gs.filter(function (g) { return g.joined; }), o = gs.filter(function (g) { return !g.joined; });
         var more = o.length ? h('details', { cls: 'gmore' }, h('summary', { text: '可加入的' + kind + '群組（' + o.length + '）' }), h('p', { cls: 'hint', text: '點群組名稱進入後可加入。' }), h('ul', { cls: 'list' }, o.map(gli))) : null;
-        if (more && o.some(function (g) { return g.id === gid; })) more.open = true;
-        return h('section', null, h('h2', { text: kind + '群組' }), j.length ? h('ul', { cls: 'list' }, j.map(gli)) : h('p', { cls: 'muted', text: '尚未加入' + kind + '群組。' }), more);
+        if (more && (o.some(function (g) { return g.id === gid; }) || !j.length)) more.open = true; // v1.36.1 A73-21：尚未加入時直接展開可加入清單
+        return h('section', null, h('h2', { text: kind + '群組' }), j.length ? h('ul', { cls: 'list' }, j.map(gli)) : h('p', { cls: 'muted', text: '尚未加入' + kind + '群組' + (o.length ? '：點下方群組名稱進入後按「加入收件匣」。' : '。') }), more);
       };
       left.appendChild(sec('職類')); left.appendChild(sec('疾病'));
     }).catch(function (e) { fail(e, left); });
@@ -355,7 +388,10 @@
     re();
     var err = h('div');
     f.appendChild(h('h2', { text: '新病人建檔' }));
-    f.appendChild(h('div', { cls: 'inline' }, h('div', { cls: 'field' }, h('label', { for: 'cmrn', text: '病歷號' }), mrn), h('div', { cls: 'field' }, h('label', { for: 'cby', text: '出生年（西元）' }), by), h('div', { cls: 'field' }, h('label', { for: 'ctitle', text: '稱謂（單張與畫面使用）' }), title)));
+    // v1.36.0 A73-28：稱謂一鍵選（姓氏可另打 1 字），不需整句輸入
+    var TITLE_PICKS = ['先生', '女士', '伯伯', '阿姨', '阿公', '阿嬤', '小朋友'];
+    var titlePick = h('div', { cls: 'inline title-picks', role: 'group', 'aria-label': '常用稱謂' }, TITLE_PICKS.map(function (x) { return h('button', { cls: 'btn quiet', type: 'button', text: x, on: { click: function () { var sur = (title.value || '').replace(new RegExp('(' + TITLE_PICKS.join('|') + ')$'), ''); title.value = sur.slice(0, 1) + x; title.focus(); } } }); }));
+    f.appendChild(h('div', { cls: 'inline' }, h('div', { cls: 'field' }, h('label', { for: 'cmrn', text: '病歷號' }), mrn), h('div', { cls: 'field' }, h('label', { for: 'cby', text: '出生年（西元）' }), by), h('div', { cls: 'field' }, h('label', { for: 'ctitle', text: '稱謂（單張與畫面使用）' }), title, titlePick, h('div', { cls: 'hint', text: '可先打姓氏一個字再按稱謂；不要寫全名。' }))));
     f.appendChild(h('div', { cls: 'field' }, h('span', { cls: 'lab', text: '性別' }), sx));
     f.appendChild(h('div', { cls: 'field' }, h('span', { cls: 'lab', text: '場域' }), st));
     f.appendChild(h('div', { cls: 'field' }, h('span', { cls: 'lab', text: '疾病' }), dzWrap));
@@ -432,7 +468,8 @@
     w.appendChild(box);
     var hint = [];
     if (e.current) hint.push('上次：' + e.current.value + '（' + roleNm(e.current.by_role) + ' ' + String(e.current.ts).slice(0, 10) + (e.current.reason ? '，' + e.current.reason : '') + '）');
-    if (e.validity_basis === '設計預設' && S.me && S.me.permission !== 'L1') hint.push('有效期為設計預設，非指引數值');
+    // v1.36.2 A73-40：同頁只說一次
+    if (e.validity_basis === '設計預設' && S.me && S.me.permission !== 'L1' && !S._vbShown) { hint.push('本區資料多久要重問，是本系統預設，不是指引規定'); S._vbShown = true; }
     if (e.outcome) hint.push('成效追蹤用：只在基線與追蹤時點出現，可略過');
     if (hint.length) w.appendChild(h('div', { cls: 'hint', text: hint.join('；') }));
     return w;
@@ -448,6 +485,17 @@
     if (b.meds && b.meds.length) {
       var dzOk = (b.diseases || []).filter(function (d) { return d.status === '已確認'; });
       var ml = h('ul', { cls: 'list' });
+      // v1.36.0 A73-06：用途未填者依「藥品證據 ∩ 已確認疾病」預選；一鍵確認全部建議
+      var sug = b.can_set_use ? b.meds.filter(function (m) { return !(m.use || []).length && (m.inferred || []).length !== 1 && (m.suggest || []).length; }) : [];
+      if (sug.length) {
+        var dzName = function (id) { var d = dzOk.filter(function (x) { return x.id === id; })[0]; return d ? d.name : id; };
+        var sb = h('button', { cls: 'btn', type: 'button', text: '確認建議用途（' + sug.length + ' 項）', on: { click: function () {
+          sb.disabled = true;
+          sug.reduce(function (pr, m) { return pr.then(function () { return api('setMedUse', { personId: b.person.person_id, medId: m.med_id, use: m.suggest, source: '建議' }).then(function (r) { m.use = r.use.split('|'); }); }); }, Promise.resolve())
+            .then(function () { toast('已確認 ' + sug.length + ' 項用途'); renderPatient($('app')); }).catch(function (e) { sb.disabled = false; toast(e.message || '失敗'); });
+        } } });
+        w.appendChild(h('div', { cls: 'med-suggest' }, h('p', { cls: 'hint', text: '建議用途（依藥品證據與已確認疾病）：' + sug.map(function (m) { return m.name + '→' + m.suggest.map(dzName).join('、'); }).join('；') + '。不對的話，展開下方逐項改。' }), sb));
+      }
       b.meds.forEach(function (m) {
         var single = (m.inferred || []).length === 1;
         var useTxt = (m.use || []).length ? m.use.map(function (id) { var d = dzOk.filter(function (x) { return x.id === id; })[0]; return d ? d.name : id; }).join('、') : (single ? '依字典推導' : '用途未確認');
@@ -481,16 +529,25 @@
   }
   function ptitle(b) {
     var p = b.person;
-    return h('div', { cls: 'ptitle' }, h('span', { cls: 'name', text: p.title || '未填稱謂' }), h('span', { cls: 'tail', 'aria-label': '病歷號末四碼', text: p.tail }),
+    // v1.36.2 A73-22：病人稱謂＋末四碼為頁面 H1（樣式不變）
+    return h('div', { cls: 'ptitle' }, h('h1', { cls: 'pt-h1' }, h('span', { cls: 'name', text: p.title || '未填稱謂' }), ' ', h('span', { cls: 'tail', 'aria-label': '病歷號末四碼', text: p.tail })),
       h('span', { cls: 'meta', text: p.sex + '｜' + p.age_band + '｜' + b.setting + (b.episode && b.episode.readmit ? '｜30 天內再入院' : '') + (p.care_goal !== '一般' ? '｜' + p.care_goal : '') + '｜' + b.role_name + '：' + b.stage }),
-      h('div', { cls: 'chips' }, b.diseases.map(function (d) { return h('span', { cls: 'chip ' + (d.status === '已確認' ? 'ok' : 'warn'), text: d.name + (d.status === '已確認' ? '' : '（' + d.status + '）') + (d.disclosure !== '已知情' ? '｜' + (d.disclosure || '未確認') : '') }); })));
+      // v1.36.0 A73-07：診斷狀態與病人知情分兩段顯示，避免「未確認」一詞兩義
+      h('div', { cls: 'chips' }, b.diseases.map(function (d) {
+        var dx = d.status === '已確認' ? '' : '（' + d.status + '）';
+        var kn = d.disclosure === '已知情' ? '' : (d.disclosure === '未知情' ? '病人不知道' : '病人知情：未問');
+        return h('span', { cls: 'chip ' + (d.status === '已確認' ? 'ok' : 'warn'), 'aria-label': d.name + dx + (kn ? '，' + kn : '') }, d.name + dx, kn ? h('small', { cls: 'chip-sub', text: kn }) : null);
+      })));
   }
 
   /* ---------- 床邊 ---------- */
   function patient(app, pid) {
     app.appendChild(h('p', { cls: 'muted', text: '讀取中…' }));
     var load = S.b && S.b.person.person_id === pid ? Promise.resolve(S.b) : api('recomputeQueue', { personId: pid });
+    var tok = routeToken();
     load.then(function (b) {
+      if (!routeAlive(tok)) return; // A73-03：換頁後晚到的病人資料不得覆寫 S.b
+      if (!S.b || S.b !== b) S.pqTri = {};
       S.b = b;
       if (!S.draft || S.draft.pid !== pid) { S.draft = newDraft(b); var saved = loadDraft(pid); if (saved) S.draft.resume = saved; }
       renderPatient(app);
@@ -562,6 +619,15 @@
     return ['可直接使用', 'st-ok'];
   }
   function pqClose() { if (S.pqMiss && S.pqMiss.length >= 2) { api('pq.miss', { word: S.pqMiss }).catch(function () { }); S.pqMiss = ''; } var o = $('pqsheet'); if (o) o.remove(); document.body.classList.remove('pq-open'); var y = S.pqScroll || 0; var f = $('pqopen'); if (f) f.focus(); window.scrollTo(0, y); }
+  function pqTriKey(b, qtype, qaId, topic) { return b.person.person_id + '|' + qtype + '|' + qaId + '|' + (topic || ''); }
+  function pqPrefetch(b, list) {
+    S.pqTri = S.pqTri || {};
+    list.reduce(function (pr, x) {
+      var k = pqTriKey(b, x.qtype, x.qa_id, x.topic_id);
+      if (S.pqTri[k]) return pr;
+      return pr.then(function () { if (!$('pqsheet')) return; return api('pq.triage', { personId: b.person.person_id, qtype: x.qtype, qaId: x.qa_id, topicId: x.topic_id || '', text: '' }).then(function (r) { S.pqTri[k] = r; }).catch(function () { }); });
+    }, Promise.resolve());
+  }
   function pqOpen(b, preset) {
     var P = b.pq; if (!P) return;
     S.pqScroll = window.scrollY; S.pqOpenTs = Date.now(); S.pqMiss = '';
@@ -597,7 +663,7 @@
   function pqOutSet(L) { var ls = store(), k = pqOutKey(); if (!ls || !k) return; try { if (L.length) ls.setItem(k, JSON.stringify(L)); else ls.removeItem(k); } catch (e) { } }
   function pqOutPush(o) { var L = pqOutGet(); L.push(o); pqOutSet(L); pqOutRefresh(o.pid); }
   /** 不重繪整頁（保留捲動與草稿畫面），只換掉或補上病人頁頂端的待送列 */
-  function pqOutRefresh(pid) { var app = $('app'), old = app && app.querySelector('.pq-out'), nb = pqOutBanner(pid); if (old) old.remove(); if (nb && app) app.insertBefore(nb, app.firstChild); }
+  function pqOutRefresh(pid) { var app = curView(), old = app && app.querySelector('.pq-out'), nb = pqOutBanner(pid); if (old) old.remove(); if (nb && app) app.insertBefore(nb, app.firstChild); }
   function pqOutBanner(pid) {
     var L = pqOutGet().filter(function (o) { return o.pid === pid; }); if (!L.length) return null;
     var btn = h('button', { cls: 'btn', type: 'button', text: '重送', on: { click: function () {
@@ -633,6 +699,8 @@
     var pred = P.predict.map(function (id) { return P.qa.filter(function (x) { return x.qa_id === id; })[0]; }).filter(Boolean);
     body.appendChild(h('h3', { text: '這位病人可能會問' }));
     body.appendChild(pred.length ? h('div', { cls: 'pq-list' }, pred.map(function (x) { return pqItemBtn(b, body, x); })) : h('p', { cls: 'muted', text: '目前沒有已簽核的題目；請用下面的問題類型轉問。' }));
+    // v1.36.1 A73-23：預先判斷「可能會問」的題目（選定題目、無自由文字時結果固定），點題即顯示
+    pqPrefetch(b, pred.slice(0, 8));
     body.appendChild(h('h3', { text: '依問題類型' }));
     body.appendChild(h('div', { cls: 'pq-grid' }, P.qtypes.map(function (t) {
       var L = P.qa.filter(function (x) { return x.qtype === t.id && x.ask; });
@@ -662,8 +730,10 @@
       var kc = kitClaimList(b.kit, cid); if (kc) body.appendChild(h('details', { cls: 'kit' }, h('summary', { text: '臨床事實（醫事端，' + cid.length + '）' }), kc));
     }
     function run() {
-      clear(card).appendChild(h('p', { cls: 'muted', text: '判斷中…' }));
-      api('pq.triage', { personId: b.person.person_id, qtype: qt.id, qaId: sel.qa ? sel.qa.qa_id : '', topicId: st.topic, text: st.text }).then(function (r) { st.tri = r; draw(); }).catch(function (e) {
+      var ck = sel.qa && !st.text ? pqTriKey(b, qt.id, sel.qa.qa_id, st.topic) : '';
+      if (ck && S.pqTri && S.pqTri[ck]) { st.tri = S.pqTri[ck]; draw(); return; }
+      clear(card).appendChild(h('p', { cls: 'muted', role: 'status', text: '判斷中…' }));
+      api('pq.triage', { personId: b.person.person_id, qtype: qt.id, qaId: sel.qa ? sel.qa.qa_id : '', topicId: st.topic, text: st.text }).then(function (r) { if (ck) (S.pqTri = S.pqTri || {})[ck] = r; st.tri = r; draw(); }).catch(function (e) {
         // v1.4（D52）：網路不穩時，已載入的題目仍可查——用病人頁已載入的答案與求助句在本機顯示；不做紅旗分流（只對自由文字），所以只限選定題目
         if (e && e.code === 'NETWORK' && sel.qa && sel.qa.answer && !st.text) { st.tri = pqOfflineTri(b, qt, sel.qa); draw(); } else fail(e, card);
       });
@@ -671,15 +741,25 @@
     function draw() {
       var r = st.tri; clear(card);
       var red = r.route === '紅旗', day = r.route === '當天';
+      // v1.36.0 A73-04：目前職類就是主責時，不叫他「去問自己」：改給主責提示與本病人的藥品用途句
+      var mineOwner = String(r.owner || '') === S.me.acting_role;
+      if (mineOwner && r.answer && /請問(藥師|醫師|護理師|營養師)/.test(r.answer)) r = Object.assign({}, r, { answer: '', owner_self: true });
       var acts = h('div', { cls: 'inline pq-acts' });
       if (red) card.appendChild(h('p', { cls: 'alert high', role: 'alert', text: '病人描述的情況可能需要立即求助，先照下面的求助句處理。' }));
       // v1.33.0 B00（WO-005／WO-006）：當天層級——先給求助句（當天層展開），可初答時再給一般答案
       if (day) card.appendChild(h('p', { cls: 'alert mid', role: 'alert', text: '病人描述的情況今天就要處理：先照下面的求助句，當天聯絡' + (r.owner_name || '主責') + '。' }));
       if ((red || day) && r.help) card.appendChild(helpTiers(r.help, r.heads, red));
       if (r.offline) card.appendChild(h('p', { cls: 'alert mid', role: 'status', text: '網路不穩：顯示的是開啟病人頁時載入的內容。按鈕會先存在這台裝置，連線後按「重送」。' }));
+      if (r.owner_self || (mineOwner && !r.answer && !red && !day)) {
+        var mcq = sel.qa && sel.qa.med_class ? (b.queue || []).filter(function (q) { return q.med_card && q.med_card.med_class === sel.qa.med_class; })[0] : null;
+        card.appendChild(h('div', { cls: 'pq-say' }, h('span', { cls: 'lab', text: '您是這一題的主責' }),
+          mcq ? h('p', { cls: 'pq-answer', text: (mcq.med_card.meds.join('、') || mcq.med_card.name) + '：' + mcq.med_card.why }) : null,
+          h('p', { cls: 'pq-hint', text: '請依處方與病人狀況直接說明；說明後按「我是主責，已當面說明」。' })));
+        if (r.actions.indexOf('主責已說明') < 0) r.actions = r.actions.concat(['主責已說明']);
+      }
       if (r.answer) card.appendChild(h('div', { cls: 'pq-say' }, h('span', { cls: 'lab', text: '可以這樣回答' }), h('p', { cls: 'pq-answer', text: r.answer }), r.will_followup ? h('p', { cls: 'pq-next', text: '我能說到這裡，' + r.owner_name + (P.texts.will_reply || '會再和您說明') + '。' }) : null));
       // v1.2.2（三視窗複審 CW01-014）：接球句是承諾，只在「轉問」已寫入（有主責、期限、逾期保底）後才給醫事人員說出
-      else if (r.catch_text && !red && !day) card.appendChild(h('div', { cls: 'pq-say' }, h('span', { cls: 'lab', text: r.route === '不代答' || r.route === '知情' ? '這一題由' + r.owner_name + '回答' : '目前沒有可直接回答的內容' }), h('p', { cls: 'pq-hint', text: '請按「轉問' + r.owner_name + '」，送出後畫面會給您要告訴病人的話。主責本人可當面說明。' })));
+      else if (r.catch_text && !red && !day && !mineOwner) card.appendChild(h('div', { cls: 'pq-say' }, h('span', { cls: 'lab', text: r.route === '不代答' || r.route === '知情' ? '這一題由' + r.owner_name + '回答' : '目前沒有可直接回答的內容' }), h('p', { cls: 'pq-hint', text: '請按「轉問' + r.owner_name + '」，送出後畫面會給您要告訴病人的話。主責本人可當面說明。' })));
       if (red || day) card.appendChild(acts);
       if (r.help && !red && !day) card.appendChild(helpTiers(r.help, r.heads, false));
       if (r.answer && !red && !day) { var chip = pqAskElement(b, sel.qa); if (chip) card.appendChild(chip); }
@@ -698,7 +778,7 @@
       if (r.actions.indexOf('已照答') >= 0) acts.appendChild(h('button', { cls: 'btn', type: 'button', text: '已照這句回答', on: { click: function () { submit('已照答'); } } }));
       if (r.actions.indexOf('依求助句') >= 0) acts.appendChild(h('button', { cls: 'btn danger', type: 'button', text: '依求助句處理', on: { click: function () { submit('依求助句'); } } }));
       if (r.actions.indexOf('主責已說明') >= 0) acts.appendChild(h('button', { cls: 'btn', type: 'button', text: '我是主責，已當面說明', on: { click: function () { submit('主責已說明'); } } }));
-      if (r.actions.indexOf('轉問') >= 0) acts.appendChild(h('button', { cls: 'btn' + (r.actions.length > 1 ? ' quiet' : ''), type: 'button', text: '轉問' + r.owner_name, on: { click: function () { if (b.setting === '住院') submit('轉問'); else drawReply(); } } }));
+      if (r.actions.indexOf('轉問') >= 0 && !mineOwner) acts.appendChild(h('button', { cls: 'btn' + (r.actions.length > 1 ? ' quiet' : ''), type: 'button', text: '轉問' + r.owner_name, on: { click: function () { if (b.setting === '住院') submit('轉問'); else drawReply(); } } }));
       acts.appendChild(h('button', { cls: 'btn quiet', type: 'button', text: '問同職類', title: '送到本職類群組，只帶主題與問題類型，不帶病人', on: { click: function () {
         var topicName = (P.topics.filter(function (t) { return t.id === st.topic; })[0] || {}).name || '';
         var txt = '［病人提問，不含病人資訊］' + (qt.name || '') + (topicName ? '／' + topicName : '') + (sel.qa ? '：' + sel.qa.ask : '') + '。有人熟悉嗎？';
@@ -794,6 +874,12 @@
     var back = h('button', { cls: 'btn', type: 'button', id: 'pvoff', text: '回到專業畫面', on: { click: function () { S.pview = null; document.body.classList.remove('pview'); renderPatient($('app')); window.scrollTo(0, S.pvScroll || 0); } } });
     var wrap = h('section', { cls: 'pv', 'aria-label': '給病人看的畫面' }, h('div', { cls: 'pv-head' }, h('h1', { text: (b.person.title || '') + '，今天的重點' }), back));
     var cards = b.queue.filter(function (q) { return q.item_id !== 'HELP' && q.patient && (q.patient.core || q.patient.keypoint || q.patient.text); });
+    // v1.36.2 A73-30：病人看得到自己的進度（三格；不用動畫、不用表情符號）
+    var cm = d && d.commits ? Object.keys(d.commits).map(function (k) { return d.commits[k]; }).filter(Boolean)[0] : '';
+    wrap.appendChild(h('div', { cls: 'pv-progress', role: 'group', 'aria-label': '您的進度' },
+      h('div', { cls: 'pvp' }, h('b', { text: String(b.progress ? b.progress.known : 0) }), h('span', { text: '已經會的' })),
+      h('div', { cls: 'pvp' }, h('b', { text: String(cards.length) }), h('span', { text: '今天學的' })),
+      h('div', { cls: 'pvp' }, h('b', { text: '1' }), h('span', { text: cm ? '回家做：' + (typeof cm === 'string' ? cm : (cm.text || '')) : '回家做的事，等一下一起決定' }))));
     // VR12-8：說明句以重點開頭時只印一次
     if (cards.length) wrap.appendChild(h('ol', { cls: 'pv-list' }, cards.map(function (q) {
       var core = q.patient.core || q.patient.keypoint, txt = q.patient.text || '';
@@ -955,8 +1041,46 @@
         .then(function (nb) { S.b = nb; renderPatient($('app')); }).catch(fail);
     }, 350);
   }
+  /** v1.36.0 A73-27 接手摘要：任一職類、任一階段打開就知道「到哪了、還缺什麼、這次做哪 3 件事」。只用本頁既有資料，不新增輸入 */
+  function handoverSummary(b) {
+    var box = h('section', { cls: 'panel handover-summary', 'aria-labelledby': 'hsum' });
+    var first = !(b.care_map && b.care_map.length) && !b.handover;
+    box.appendChild(h('h2', { id: 'hsum', text: first ? '接手摘要：您是第一位接觸者' : '接手摘要' }));
+    var rows = [];
+    rows.push(['階段', (b.stage || '—') + (b.certainty ? '｜' + b.certainty : '')]);
+    if (!first) {
+      var byRole = {};
+      (b.care_map || []).forEach(function (g) { (g.rows || [g]).forEach(function (c) { if (!c.last_role) return; var k = c.last_role; if (!byRole[k] || String(c.last) > String(byRole[k].last)) byRole[k] = { last: c.last, core: c.core, L: c.L }; }); });
+      var lastTxt = Object.keys(byRole).map(function (r) { return roleNm(r) + ' ' + String(byRole[r].last || '').slice(5, 10); }).join('、');
+      rows.push(['已接觸', lastTxt || '有紀錄，見下方全人照護地圖']);
+      var hl = b.handover && b.handover.S && b.handover.S.last;
+      if (hl) rows.push(['上一位', hl.role + (hl.name ? ' ' + hl.name : '') + ' ' + hl.date.slice(5) + (b.handover.A && b.handover.A.note ? '：「' + b.handover.A.note + '」' : '')]);
+      var fl = b.handover && b.handover.A ? b.handover.A.fails : [];
+      if (fl && fl.length) rows.push(['上次沒過', fl.slice(0, 3).map(function (f) { return f.title + '（' + f.result + '）'; }).join('；')]);
+    }
+    var open = [];
+    var bl = b.backlog && b.backlog.by_grade ? b.backlog.by_grade['生存必需'] : 0;
+    if (bl) open.push('生存必需待教 ' + bl + ' 項');
+    if ((b.fallback || []).length) open.push('逾期未確認 ' + b.fallback.length + ' 項');
+    if ((b.tasks || []).length) open.push('待辦 ' + b.tasks.length + ' 件');
+    var cf = (b.conflicts || []).filter(function (c) { return !c.resolved; }); if (cf.length) open.push('待裁決衝突 ' + cf.length + ' 項（' + uniqArr(cf.map(function (c) { return roleNm(c.role); })).join('、') + '）');
+    var pqo = b.pq && b.pq.open ? b.pq.open.length : 0; if (pqo) open.push('病人提問未結 ' + pqo + ' 則');
+    var nd = (b.needs_data || []).filter(function (n) { return n.mine && !n.current; }); if (nd.length) open.push('您可補的資料：' + nd.map(function (n) { return n.name; }).join('、'));
+    rows.push(['還沒完成', open.join('；') || '無']);
+    var todo = (b.queue || []).filter(function (q) { return q.item_id !== 'HELP'; }).slice(0, 3).map(function (q) { return q.core; });
+    if (first) todo = ['先完成下方「評估」（只選有變化的）', '教「什麼時候要求助」並請病人說一次'].concat(todo.slice(0, 1));
+    rows.push(['建議您這次做', todo.join('；') || '依下方本次焦點']);
+    rows.push(['病人已經會的', (b.progress ? b.progress.known : 0) + ' 項']);
+    box.appendChild(h('dl', { cls: 'hsum' }, rows.map(function (r) { return [h('dt', { text: r[0] }), h('dd', { text: r[1] })]; })));
+    return box;
+  }
+  function uniqArr(a) { return a.filter(function (x, i) { return x && a.indexOf(x) === i; }); }
   function renderPatient(app) {
-    var b = S.b, d = S.draft; clear(app);
+    var b = S.b, d = S.draft; S._vbShown = false;
+    // v1.35.7 A73-03：晚到的回呼（例：用途存檔、離線重送）只可重繪目前正在看的同一位病人
+    if (!b || location.hash.split('/')[2] !== b.person.person_id || ['p'].indexOf(location.hash.split('/')[1]) < 0) return;
+    if (app && app.id === 'app') { var rv = app.querySelector('.route-view'); if (rv) { Array.prototype.slice.call(app.children).forEach(function (ch) { if (ch !== rv) ch.remove(); }); app = rv; } }
+    clear(app);
     if (S.pview && S.pview === b.person.person_id) return renderPatientView(app, b, d);
     if (S.me.novice) document.body.classList.add('novice');
     var ri = roundIndex(b.person.person_id);
@@ -964,6 +1088,18 @@
     var pqo = pqOutBanner(b.person.person_id); if (pqo) app.appendChild(pqo);
     app.appendChild(ptitle(b));
     app.appendChild(h('div', { cls: 'pv-toggle' }, h('button', { cls: 'btn quiet', type: 'button', id: 'pvon', text: '給病人看', 'aria-label': '切換到給病人看的畫面', on: { click: function () { S.pview = b.person.person_id; S.pvScroll = window.scrollY; renderPatient($('app')); window.scrollTo(0, 0); } } })));
+    app.appendChild(handoverSummary(b));
+    // v1.36.2 A73-29：處理歷程（展開時才讀取）
+    var tl = h('details', { cls: 'panel timeline' }, h('summary', { text: '處理歷程（誰、何時、做了什麼）' }));
+    tl.addEventListener('toggle', function () {
+      if (!tl.open || tl.dataset.loaded) return; tl.dataset.loaded = '1';
+      var box = h('div', null, h('p', { cls: 'muted', text: '讀取中…' })); tl.appendChild(box);
+      api('patient.timeline', { personId: b.person.person_id }).then(function (d) {
+        clear(box).appendChild(d.events.length ? h('ol', { cls: 'tl-list' }, d.events.map(function (x) { return h('li', null, h('span', { cls: 'muted nw', text: String(x.ts).slice(0, 16).replace('T', ' ') + '｜' + (x.role || '') + '｜' + x.kind + '　' }), x.text); })) : h('p', { cls: 'muted', text: '還沒有紀錄。' }));
+        if (d.total > d.events.length) box.appendChild(h('p', { cls: 'muted', text: '只列最近 ' + d.events.length + ' 筆（共 ' + d.total + ' 筆）。' }));
+      }).catch(function (e) { fail(e, box); });
+    });
+    app.appendChild(tl);
     if (d.resume) app.appendChild(h('div', { cls: 'alert info resume', role: 'region', 'aria-label': '未送出的接觸' },
       h('span', { text: '有一筆上次未送出的接觸（' + new Date(d.resume.ts).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit' }) + '）。要繼續嗎？' }),
       h('button', { cls: 'btn', type: 'button', text: '繼續上次', on: { click: function () { S.draft = restoreDraft(b, d.resume); recompute(); renderPatient($('app')); } } }),
@@ -995,7 +1131,7 @@
       var li = h('li', { cls: 'cp-' + sec.key }, h('div', { cls: 'cp-head' }, h('strong', { text: sec.label + '（' + sec.lines.length + '）' }), sec.handout.length ? h('span', { cls: 'muted', text: '　單張：' + sec.handout.join('、') } ) : h('span', { cls: 'muted', text: '　醫事端，不印' })));
       if (!sec.lines.length) li.appendChild(h('p', { cls: 'muted', text: '無' }));
       else li.appendChild(h('ul', null, sec.lines.slice(0, 6).map(function (x) {
-        var tail = [x.owner ? '主責 ' + x.owner : '', x.severity ? '嚴重度 ' + x.severity : '', x.learner || '', x.helps && x.helps.length ? '可協助：' + x.helps.join('、') : '', x.ask_first ? '先問再教' : ''].filter(Boolean).join('｜');
+        var tail = [x.owner ? '主責 ' + roleNm(x.owner) : '', x.severity ? '嚴重度 ' + x.severity : '', x.learner || '', x.helps && x.helps.length ? '可協助：' + x.helps.join('、') : '', x.ask_first ? '先問再教' : ''].filter(Boolean).join('｜');
         return h('li', { text: x.text + (tail ? '　' + tail : '') });
       }).concat(sec.lines.length > 6 ? [h('li', { cls: 'muted', text: '另 ' + (sec.lines.length - 6) + ' 項見下方' })] : [])));
       ol.appendChild(li);
@@ -1033,7 +1169,7 @@
       h('div', { cls: 'hint', text: d.certainty === '已約下次' ? '其餘主題列入交付，下次先請病人說說看。' : '系統會把本職類該講的全部交付並印進單張；生存必需未教回者自動開保底待辦。' })));
     // 13.8 床號：屬於這一次住院
     if (b.bed && b.bed.show) {
-      var bed = h('input', { type: 'text', id: 'bedno', maxlength: '8', value: d.bed, autocomplete: 'off', on: { input: function () { d.bed = bed.value.trim(); } } });
+      var bed = h('input', { type: 'text', id: 'bedno', maxlength: '8', value: d.bed, autocomplete: 'off', inputmode: 'text', pattern: '[A-Za-z0-9-]{1,8}', title: '只填英數字與「-」', on: { input: function () { bed.value = bed.value.replace(/[^A-Za-z0-9-]/g, '').toUpperCase(); d.bed = bed.value.trim(); } } });
       s.appendChild(h('div', { cls: 'field' }, h('label', { for: 'bedno', text: '床號（選填）' }), bed, h('div', { cls: 'hint', text: b.bed.readmit ? '再次入院，請重新填床號。' : (b.bed.carried ? '沿用本次住院的床號；轉床請直接改。' : '只填床號，不要填姓名或病歷號。') })));
     }
     if (!b.first) s.appendChild(h('div', { cls: 'field' }, h('span', { cls: 'lab', text: '自上次以來的變化' }), seg(['無'].concat(S.info.enums.EVENTS), d.events.length ? d.events : ['無'], function (v) { if (v === '無') d.events = []; else { var i = d.events.indexOf(v); if (i >= 0) d.events.splice(i, 1); else d.events.push(v); } touch(); recompute(); renderPatient($('app')); }, '', '變化')));
@@ -1127,6 +1263,7 @@
     var tbq = q.lens && q.lens.tb_question || (q.variant && q.variant.tb_question) || q.tb_question;
     card.appendChild(h('div', { cls: 'tbq', text: '教回：' + (tbq || '') }));
     if (q.pass_criteria) card.appendChild(h('div', { cls: 'pass-crit', text: '通過判準：' + q.pass_criteria }));
+    if (q.tb_misaligned && q.tb_misaligned.length) card.appendChild(h('div', { cls: 'hint', text: '提醒：這一題問到「' + q.tb_misaligned.join('、') + '」，但本層講法沒有說到；請先補說明再問，或改用說得出本層重點即算通過。' }));
     // v1.18.0 W05-B07：證據狀態與主張（醫事端）；未達 EV4 者標示
     if (q.ev) {
       var evd = h('details', { cls: 'ev-detail' }, h('summary', { cls: /^EV[45]/.test(q.ev) ? 'muted' : 'ev-low', text: '證據 ' + q.ev + (/^EV[45]/.test(q.ev) ? '' : '（未完成原文對照）') + (q.ev_claims && q.ev_claims.length ? '｜主張 ' + q.ev_claims.length : '') }));
@@ -1181,8 +1318,11 @@
     if (d.continuity === '下次見面') s.appendChild(apptForm(b, d));
     if (b.zero_teach) s.appendChild(h('button', { cls: 'btn quiet', type: 'button', text: '本次只做評估或轉介', on: { click: function () { b.queue.concat(d.added).forEach(function (q) { var r = d.results[q.learner_id + '|' + q.item_id]; if (r && !r.tb_result) r.tb_result = '未處理'; }); d.zeroTeach = true; touch(); renderPatient($('app')); } } }));
     s.appendChild(h('div', { cls: 'field' }, h('span', { cls: 'lab', text: '下次建議職類（選填）' }), seg(S.info.roles.map(function (r) { return { v: r.id, t: r.name }; }), d.nextRoles, function (v) { var i = d.nextRoles.indexOf(v); if (i >= 0) d.nextRoles.splice(i, 1); else d.nextRoles.push(v); renderPatient($('app')); }, '', '下次職類')));
-    var note = h('input', { type: 'text', id: 'nnote', maxlength: '80', value: d.nextNote, on: { input: function () { d.nextNote = note.value; } } });
-    s.appendChild(h('div', { cls: 'field' }, h('label', { for: 'nnote', text: '給下一位的一句話（選填）' }), note));
+    // v1.36.0 A73-28：常用交接句一鍵帶入，仍可改寫（選填）
+    var note = h('input', { type: 'text', id: 'nnote', maxlength: '80', value: d.nextNote, list: 'nnote-list', on: { input: function () { d.nextNote = note.value; } } });
+    var NOTE_PICKS = ['生存必需還沒教回，請先問教回問句', '病人想多了解用藥，請藥師接續', '照顧者下次才會在場，請對照顧者再講一次', '已約回診，請確認病人帶藥袋', '病人很累，今天只講了求助'];
+    s.appendChild(h('div', { cls: 'field' }, h('label', { for: 'nnote', text: '給下一位的一句話（選填）' }), note, h('datalist', { id: 'nnote-list' }, NOTE_PICKS.map(function (x) { return h('option', { value: x }); })),
+      h('div', { cls: 'inline note-picks' }, NOTE_PICKS.slice(0, 3).map(function (x) { return h('button', { cls: 'btn quiet', type: 'button', text: x, on: { click: function () { note.value = x; d.nextNote = x; } } }); }))));
     b.others.forEach(function (o) {
       var on = d.refer.some(function (r) { return r.to_role === o.role; });
       s.appendChild(h('label', { style: { display: 'flex', gap: '8px', alignItems: 'center', minHeight: '44px' } }, h('input', { type: 'checkbox', checked: on, on: { change: function (e) { if (e.target.checked) d.refer.push({ to_role: o.role, reason: '需專業深度' }); else d.refer = d.refer.filter(function (r) { return r.to_role !== o.role; }); } } }), '轉介' + o.role_name + '（' + o.count + ' 項：' + o.titles.join('、') + '）'));
@@ -1400,13 +1540,13 @@
     if (b.learning_panel && b.learning_panel.length) side.appendChild(h('details', { cls: 'panel' }, h('summary', { text: '學習紀錄（' + b.learning_panel.length + '）' }), stackTable(rtable(['學習者', '項目', '層級', '教的人', '確認的人', '可協助', '再確認'], b.learning_panel.map(function (x) {
       return h('tr', null, h('td', { text: x.learner }), h('td', { text: x.core }), h('td', { text: (LV[x.level] || x.level) + (x.last_result ? '｜' + x.last_result : '') }), h('td', { text: x.taught_by ? roleNm(x.taught_by) + ' ' + String(x.taught_ts).slice(0, 10) + (x.backfill ? '（補登）' : '') : '—' }), h('td', { text: x.confirmed_by ? roleNm(x.confirmed_by) + ' ' + String(x.confirmed_ts).slice(0, 10) : '—' }), h('td', { text: (x.helps || []).map(function (d) { return d.name; }).join('、') || '—' }), h('td', { text: x.recheck || '—' }));
     })))));
-    if (b.safety_alerts.length) side.appendChild(h('div', { cls: 'panel' }, h('h3', { text: '安全提示' }), b.safety_alerts.map(function (a) { return h('div', { cls: 'alert ' + (a.severity === '高' ? 'high' : 'mid'), text: a.message + (a.unsigned ? '（規則待簽核）' : '') }); })));
+    if (b.safety_alerts.length) side.appendChild(h('div', { cls: 'panel' }, h('h3', { text: '安全提示' }), b.safety_alerts.map(function (a) { var parts = String(a.message || '').split(/；/).map(function (x) { return x.trim(); }).filter(Boolean); /* v1.37.0 D73-09：長訊息依「；」分行顯示，不改文字 */ return h('div', { cls: 'alert ' + (a.severity === '高' ? 'high' : 'mid') }, parts.length > 1 ? h('ul', { cls: 'alert-lines' }, parts.map(function (x, i) { return h('li', { text: x + (i < parts.length - 1 ? '；' : '') }); })) : (a.message || ''), a.unsigned ? '（規則待簽核）' : ''); })));
     // v1.10.0 W05-B06：衝突面板——涉及項目、成立條件、嚴重度、兩方依據、尚缺資料、主責、裁決狀態與到期；裁決只記選項
     b.conflicts.filter(function (c) { return !c.resolved; }).forEach(function (c) {
-      var nameOf = function (id) { var q = b.queue.concat(b.alternatives || []).filter(function (x) { return x.item_id === id; })[0]; return q ? q.core : id; };
+      var nameOf = function (id) { var q = b.queue.concat(b.alternatives || []).filter(function (x) { return x.item_id === id; })[0]; var hd = (b.deferred_items || []).filter(function (x) { return x.item_id === id; })[0]; return q ? q.core : (hd && hd.text ? hd.text : (c.item_names && c.item_names[id]) || '一項暫緩的衛教'); };
       var pn = h('div', { cls: 'panel', 'data-conflict': c.id }, h('h3', { text: '待裁決的建議衝突（' + (c.severity || '中') + '）' + (c.unsigned ? '｜衝突規則待簽核' : '') }));
       pn.appendChild(h('p', { text: '暫緩的項目：' + (c.items || []).map(nameOf).join('、') }));
-      if (c.cond) pn.appendChild(h('div', { cls: 'muted', text: '成立條件：' + c.cond }));
+      if (c.cond) pn.appendChild(h('div', { cls: 'muted', text: '成立條件：' + condText(c.cond) }));
       // v1.17.0 W06-B14：證據狀態與仲裁欄（指令 25）；未登錄者如實顯示
       pn.appendChild(h('div', { cls: 'muted', text: '證據狀態：' + (c.ev || '未登錄') + (/^EV[45]/.test(c.ev || '') ? '' : '（雙方原文未完成對照）') }));
       [['替代方案', c.alt], ['例外', c.exception], ['監測', c.monitor], ['停止或升級', c.escalate]].forEach(function (x) { if (x[1]) pn.appendChild(h('div', { cls: 'muted', text: x[0] + '：' + x[1] })); });
@@ -1440,7 +1580,7 @@
         return h('button', { cls: 'btn quiet', type: 'button', text: '代講：' + q.core, title: '代講只到「知道」層，送出後自動轉介主責職類', on: { click: function () { d.added.push(q); touch(); renderPatient($('app')); } } });
       })));
     side.appendChild(h('div', { cls: 'panel' }, incidentForm({ personId: b.person.person_id })));
-    if (b.goals.length) side.appendChild(h('div', { cls: 'panel' }, h('h3', { text: '目標' }), b.goals.map(function (g) { return h('div', { text: g.param + '：' + (g.conflict ? '目標待醫師決定' : g.text) }); })));
+    if (b.goals.length) side.appendChild(h('div', { cls: 'panel' }, h('h3', { text: '目標' }), b.goals.map(function (g) { return h('div', { text: g.param + '：' + (g.conflict ? (g.blocked_by ? '數值目標暫停顯示，等待共病衝突裁決' : '目標待醫師決定') : g.text) }); })));
     var meds = h('div', { cls: 'panel' }, h('h3', { text: '用藥（' + b.meds.length + '）' }), h('ul', null, b.meds.map(function (m) { return h('li', { text: m.name }); })),
       b.holds.length ? h('div', null, b.holds.map(function (x) { return h('div', { cls: x.overdue ? 'alert high' : 'muted', text: x.type + '：' + x.med_id + '（' + x.status + '，' + (x.due || '') + '）' }); })) : null,
       h('a', { cls: 'btn quiet', href: '#/wallet/' + b.person.person_id, text: '隨身卡' }));
@@ -1589,7 +1729,7 @@
     var box = h('div'); app.appendChild(box);
     api('round.notes', {}).then(function (d) {
       if (d.draft_template) box.appendChild(h('p', { cls: 'alert mid', text: '草稿模板：病歷樣式（' + d.style + '）尚待本職類代表確認。' }));
-      if (!d.notes.length) { box.appendChild(h('p', { cls: 'muted', text: '今天還沒有完成的接觸。' })); return; }
+      if (!d.notes.length) { box.appendChild(h('p', { cls: 'muted' }, '今天還沒有完成的接觸。到', h('a', { href: '#/', text: '今日名單' }), '開啟病人，床邊按「送出」後，這裡會自動產生病歷段落。')); return; }
       var all = d.notes.map(function (n) { return '＝＝＝ ' + (n.bed ? n.bed + '床 ' : '') + (n.title || '') + ' ' + n.tail + ' ＝＝＝\n' + n.text; }).join('\n\n');
       var copy = function (t, then) { (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject(new Error('此瀏覽器不支援自動複製，請手動選取'))).then(function () { toast('已複製'); if (then) then(); }).catch(function (e) { toast(e.message); }); };
       var left = d.notes.filter(function (n) { return n.mark !== '已貼'; }).length;
@@ -1617,9 +1757,12 @@
       app.appendChild(h('h1', { cls: 'noprint', text: '隨身卡' }));
       app.appendChild(card('提醒卡', h('ul', null, w.reminder.map(function (x) { return h('li', { text: x }); }))));
       if (w.goals.length) app.appendChild(card('我的目標', h('ul', null, w.goals.map(function (x) { return h('li', { text: x }); }))));
+      if (w.commits && w.commits.length) app.appendChild(card('我答應自己要做的', h('ul', { cls: 'checklist' }, w.commits.map(function (x) { return h('li', null, h('span', { cls: 'box', 'aria-hidden': 'true', text: '☐' }), ' ' + x); })))); // v1.36.2 A73-30
       // V30：未確認時病人端只印行政句（不新增臨床指示，臨床字句只來自內容庫）；給工作人員的提示不列印
       app.appendChild(card('生病日藥單', w.sickday.confirmed ? h('ul', null, w.sickday.items.map(function (x) { return h('li', { text: x.med + '：' + String(x.text).replace(/[。；]+$/, '') + '；' + x.resume }); })) : h('div', null, h('p', null, '這一欄還沒填寫。有問題請打電話：', h('span', { cls: 'phone', text: w.phone })), w.sickday.note ? h('p', { cls: 'hint noprint', text: '給工作人員：' + w.sickday.note }) : null)));
-      app.appendChild(card('緊急聯絡', h('div', null, h('ul', null, w.emergency.l119.map(function (x) { return h('li', { cls: 'help119', text: x }); }).concat((w.emergency.led || []).map(function (x) { return h('li', { cls: 'helped', text: x }); }))), h('p', { cls: 'helpday' }, '當天聯絡：', h('span', { cls: 'phone', text: w.phone }), '（' + w.hospital + '）'))));
+      // v1.37.0：「暫停的藥」欄（工作人員在用藥頁登錄的暫停中藥品；藥品卡過渡句指向本欄）
+      app.appendChild(card('暫停的藥', (w.paused || []).length ? h('ul', null, w.paused.map(function (x) { return h('li', { text: x.med + '：恢復條件　' + (x.resume || '打電話問') + (x.date ? '；' + x.date + ' 前再確認一次' : '') }); })) : h('p', null, '目前沒有暫停的藥。')));
+      app.appendChild(card('緊急聯絡', h('div', null, h('ul', null, w.emergency.l119.map(function (x) { return h('li', { cls: 'help119', text: x }); }).concat((w.emergency.led || []).map(function (x) { return h('li', { cls: 'helped', text: x }); }))), h('p', { cls: 'helpday' }, '當天聯絡：', h('span', { cls: 'phone', text: w.phone }), '（' + w.hospital + '）'), w.hours ? h('p', { cls: 'helpday' }, '電話服務時段：' + w.hours) : null, w.after_hours ? h('p', { cls: 'helpday' }, '其他時段：' + w.after_hours) : null)));
       setBar([h('div', { cls: 'msg', text: '列印後剪下隨身攜帶。' }), h('button', { cls: 'btn', type: 'button', 'data-read': '1', text: '列印', on: { click: function () { window.print(); } } })]);
     }).catch(function (e) { fail(e, app); });
   }
@@ -1631,6 +1774,9 @@
     var tabs = h('div', { cls: 'tabs', role: 'tablist' });
     ['群體', '疾病', '藥物類別', '職類', '單位', '雙軸', '內容治理'].forEach(function (v) { if (v === '藥物類別' && !(S.info.med_classes || []).length) return; if ((v === '職類' || v === '單位' || v === '雙軸' || v === '內容治理') && S.me.permission === 'L1') return; tabs.appendChild(h('button', { role: 'tab', type: 'button', 'aria-selected': String(DV.view === v), text: v, on: { click: function () { DV.view = v; route(); } } })); });
     app.appendChild(tabs);
+    // v1.36.1 A73-10：每個分頁先說它回答什麼問題
+    var Q = { 群體: '全院這一期做得如何？不同族群有沒有落差？', 疾病: '這個病的衛教缺在哪個面向？病人在哪一環流失？', 藥物類別: '用這類藥的病人教到哪裡？', 職類: '本職類的工作量與能力', 單位: '各病房、單位之間的差異', 雙軸: '哪個疾病×職類的組合最弱？', 內容治理: '內容是否可以上線：證據、來源、簽核進度' };
+    if (Q[DV.view]) app.appendChild(h('p', { cls: 'lede dash-q', text: '這一頁回答：' + Q[DV.view] }));
     var ctl = h('div', { cls: 'inline filters' });
     if (DV.view === '疾病') { if (!DV.disease) DV.disease = S.info.diseases[0] && S.info.diseases[0].id; ctl.appendChild(h('div', { cls: 'field' }, h('label', { for: 'dz', text: '疾病' }), h('select', { id: 'dz', on: { change: function (e) { DV.disease = e.target.value; route(); } } }, S.info.diseases.filter(function (d) { return d.level !== '共病標記'; }).map(function (d) { return h('option', { value: d.id, selected: d.id === DV.disease, text: d.name }); })))); }
     // v1.6.6 藥物類別：期間結束時使用該類藥的病人，其藥物類別卡衛教進度（補登另列）
@@ -1649,7 +1795,7 @@
     if (DV.view === '單位') { unitsView(body); return; }
     if (DV.view === '雙軸') { dualView(body); return; }
     if (DV.view === '內容治理') { govView(body); return; }
-    api('dashboard', { view: DV.view, disease: DV.disease, role: DV.role, medClass: DV.medClass, from: DV.from, to: DV.to, stratum: DV.stratum, practice: DV.practice }).then(function (D) { renderDash(clear(body), D); }).catch(function (e) { fail(e, body); });
+    api('dashboard', { view: DV.view, disease: DV.disease, role: DV.role, medClass: DV.medClass, from: DV.from, to: DV.to, stratum: DV.stratum, practice: DV.practice, fresh: DV.fresh || false }).then(function (D) { DV.fresh = false; renderDash(clear(body), D); }).catch(function (e) { DV.fresh = false; fail(e, body); });
   }
   /** 空值只用三種寫法（9.4 第 5 點；V10） */
   function emptyText(c) { c = c || {}; if (c.unbuilt) return '字典未建'; if (!c.den) return c.pending ? '觀察期未屆滿' : '尚無紀錄'; if (c.masked) return '樣本不足（' + c.den + '）'; return '尚無紀錄'; }
@@ -1667,24 +1813,38 @@
     for (var i = 1; i < f.length; i++) { var d = f[i - 1].n - f[i].n; if (d > 0 && (!w || d > w.d)) w = { d: d, a: f[i - 1], b: f[i] }; }
     return w ? '照護鏈：「' + w.a.stage + '」到「' + w.b.stage + '」流失最多（' + w.a.n + ' → ' + w.b.n + ' 人，' + D.period.label + '）' : '照護鏈：' + D.period.label + ' 收案 ' + n0 + ' 人，各環節未見流失';
   }
-  function roleNm(id) { var r = ((S.info && S.info.roles) || []).filter(function (x) { return x.id === id; })[0]; return r ? r.name : (id || ''); }
+  function roleNm(id) {
+    // v1.36.0 A73-08：複合主責（MD|RD）逐一換成職類名稱
+    if (id && /[|｜]/.test(String(id))) return String(id).split(/[|｜]/).map(roleNm).join('、');
+    var r = ((S.info && S.info.roles) || []).filter(function (x) { return x.id === id; })[0]; return r ? r.name : (id || '');
+  }
+  /** v1.36.0 A73-08：條件式代碼（C:HF&C:CKD;C:HF&C:DM）換成疾病名稱 */
+  function condText(c) {
+    var dz = {}; ((S.info && S.info.diseases) || []).forEach(function (d) { dz[d.id] = d.name; });
+    return String(c || '').split(';').map(function (alt) { return alt.split('&').map(function (t) { var m = /^C:(.+)$/.exec(t); return m ? (dz[m[1]] || m[1]) : t; }).join('且'); }).join('；或 ');
+  }
   /** 窄螢幕表格改卡片：每格帶欄名（17_roster_390、公平性表） */
   function stackTable(t) { var hd = Array.prototype.map.call(t.querySelectorAll('tr:first-child th'), function (x) { return x.textContent; }); t.classList.add('stack'); Array.prototype.forEach.call(t.querySelectorAll('tr'), function (tr, i) { if (!i) return; Array.prototype.forEach.call(tr.children, function (td, j) { if (hd[j]) td.setAttribute('data-label', hd[j]); }); }); return t; }
   function unitOf(c) { return c.unit === '率' ? '%' : (c.unit === '數' ? '' : c.unit); }
   function renderDash(box, D) {
     if (D.practice) box.appendChild(h('p', { cls: 'alert practice', role: 'note', text: '演練預覽：以下只用演練病人計算，用來檢查畫面與定義，不是正式數字。' }));
     box.appendChild(layer1Panel(D));
-    box.appendChild(h('p', { cls: 'muted', text: '期間 ' + D.period.label + '｜更新 ' + D.updated.slice(0, 16).replace('T', ' ') + '｜' + maskNote(D) + (D.practice ? '｜只含演練資料' : '｜演練資料不計入') }));
+    box.appendChild(h('p', { cls: 'muted' }, '期間 ' + D.period.label + '｜資料時間 ' + new Date(D.generated_at || D.updated).toLocaleString('zh-TW', { hour12: false }).slice(0, -3) + (D.from_cache ? '（最多 1 小時前）' : '') + '｜' + maskNote(D) + (D.practice ? '｜只含演練資料' : '｜演練資料不計入'),
+      D.can_action ? h('button', { cls: 'btn quiet', type: 'button', text: '重新計算', style: { marginLeft: '8px' }, on: { click: function () { DV.fresh = true; route(); } } }) : null));
     var kp = h('div', { cls: 'kpis' });
     // VR11-17：尚無紀錄的卡收合成一列，不與有值卡等高並排
     var emptyCard = function (c) { var x = c.extra || {}; return (c.value === null || c.value === undefined) && !c.den && !(x.missing && x.missing.den) && !c.pending && !c.unbuilt; };
     var tiles = function (ids, into) { var empties = []; ids.forEach(function (id) { var c = D.cards[id]; if (!c) return; if (emptyCard(c)) empties.push(c.name); else into.appendChild(kpiTile(c)); }); return empties; };
     var emH = tiles(D.home, kp); if (emH.length) kp.appendChild(h('p', { cls: 'muted kpi-empty', text: '尚無紀錄：' + emH.join('、') }));
     box.appendChild(kp);
-    if (D.main_chart) { box.appendChild(h('h2', { text: D.main_chart.title + '（' + D.period.label + '）' })); box.appendChild(mainChart(D.main_chart)); }
+    if (D.main_chart) { box.appendChild(h('h2', { text: D.main_chart.title + '（' + D.period.label + '）' })); box.appendChild(mainChart(D.main_chart)); if (D.main_chart.den_note) box.appendChild(h('p', { cls: 'muted small den-note', text: D.main_chart.den_note })); }
     box.appendChild(h('h2', { text: funnelHeadline(D) }));
     box.appendChild(funnelChart(D.funnel));
+    box.appendChild(h('p', { cls: 'muted small den-note', text: '照護鏈分母＝本系統收案的病人（不含歷史補登、不含演練）；上方指標卡的分母寫在各卡「定義與逐月數字」。' }));
     if (D.funnel && D.funnel[0] && D.funnel[0].excluded_new) box.appendChild(h('p', { cls: 'muted small', text: '另有 ' + D.funnel[0].excluded_new + ' 位收案未滿 ' + D.funnel[0].min_days + ' 天，尚未列入照護鏈（避免把剛收案當成流失）。各環節為巢狀計數：每一環只算通過前一環的人。' }));
+    // v1.36.1 A73-10：非群體頁把公平性、資料可信度、平衡、病人提問收進一個展開區，首屏只留本頁要回答的問題
+    var outerBox = box;
+    if (DV.view !== '群體') { var more = h('details', { cls: 'dash-more' }, h('summary', { text: '本範圍的公平性、資料可信度與平衡指標（展開）' })); outerBox.appendChild(more); box = more; }
     box.appendChild(h('h2', { text: '公平性：' + D.period.label + ' 主要指標分層比較（括號內 n＝分母）' }));
     box.appendChild(stackTable(h('table', { cls: 't' }, h('tr', null, h('th', { text: '指標' }), h('th', { cls: 'num', text: '全部' }), h('th', { cls: 'num', text: '低識能' }), h('th', { cls: 'num', text: '65 歲以上' }), h('th', { cls: 'num', text: '只有照顧者' })),
       D.equity.map(function (r) { var nm = (D.cards[r.id] || { name: r.id }).name; return h('tr', null, h('td', { text: nm }), h('td', { cls: 'num', text: r.all === null ? (r.all_den ? '樣本不足（' + r.all_den + '）' : '尚無紀錄') : r.all + '%（n=' + r.all_den + '）' }), r.rows.map(function (x) { return h('td', { cls: 'num', text: x.masked || x.value === null ? emptyText(x) : x.value + '%（n=' + x.den + '）' }); })); }))));
@@ -1698,6 +1858,7 @@
     var det = h('details', null, h('summary', { text: '其他指標（' + rest.length + '）' }));
     var g2 = h('div', { cls: 'kpis' }); var em2 = tiles(rest, g2); if (em2.length) g2.appendChild(h('p', { cls: 'muted kpi-empty', text: '尚無紀錄：' + em2.join('、') })); det.appendChild(g2);
     box.appendChild(det);
+    box = outerBox;
     box.appendChild(actionsPanel(D));
   }
   /* ---------- D47 第一層、單位視角、改善對策、月報 ---------- */
@@ -2005,7 +2166,7 @@
     app.appendChild(h('h1', { text: '教學成效' }));
     app.appendChild(h('p', { cls: 'lede', text: '新進同仁的首講通過率與進步曲線，只給本人與指定的指導者。' }));
     api('teaching', {}).then(function (d) {
-      if (!d.people.length) app.appendChild(h('p', { cls: 'muted', text: '您不是新進同仁，也沒有被指定為指導者。' }));
+      if (!d.people.length) app.appendChild(h('p', { cls: 'muted', text: '您不是新進同仁，也沒有被指定為指導者，這一頁沒有資料。要指定指導關係，請職類管理員到「名單」設定「新進」與「指導者電郵」。' }));
       d.people.forEach(function (p) {
         var c = { series: p.curve.map(function (x) { return { value: x.value }; }) };
         app.appendChild(h('section', { cls: 'panel' }, h('h3', { text: p.name + (p.self ? '（我）' : '') }), h('p', { text: '首講通過率：' + (p.T1 && !p.T1.masked && p.T1.value !== null ? p.T1.value + '%' : '樣本不足') + '｜焦點改選率：' + (p.T2 && !p.T2.masked && p.T2.value !== null ? p.T2.value + '%' : '樣本不足') }), spark(c.series)));
@@ -2023,7 +2184,7 @@
       var v = s ? JSON.parse(JSON.stringify(s)) : { email: '', name: '', unit: '', roles: [S.me.roles[0]], permission: 'L1', tester: false, novice: false, mentor: '', scope: ['ALL'] };
       var orig = s ? s.email.split(';')[0].trim() : '';
       clear(form).appendChild(h('h2', { text: s ? '修改：' + s.name : '新增同仁' }));
-      var em = h('input', { type: 'email', id: 're', value: v.email.split(';')[0].trim() }), nm = h('input', { type: 'text', id: 'rn', value: v.name }), un = h('input', { type: 'text', id: 'ru', value: v.unit || '' }), mt = h('input', { type: 'email', id: 'rm', value: v.mentor || '' });
+      var em = h('input', { type: 'email', id: 're', value: v.email.split(';')[0].trim() }), nm = h('input', { type: 'text', id: 'rn', value: v.name }), un = (S.info.unit_list || []).length ? h('select', { id: 'ru' }, [h('option', { value: '', text: '請選擇' })].concat(S.info.unit_list.map(function (u) { return h('option', { value: u, selected: u === v.unit, text: u }); }))) : h('input', { type: 'text', id: 'ru', value: v.unit || '' }) /* v1.36.2 A73-20 */, mt = h('input', { type: 'email', id: 'rm', value: v.mentor || '' });
       var roleBox = h('div'), scopeBox = h('div'), flags = h('div');
       var allowed = S.me.permission === 'L3' ? S.info.roles.map(function (r) { return r.id; }) : S.me.roles;
       function re() {
@@ -2057,10 +2218,21 @@
   /** v1.4.1（CT140-001）簽核確認：只有登入者本人能確認；簽核者姓名由後端依登入身分寫入，畫面不收姓名或日期 */
   function signPage(app) {
     app.appendChild(h('h1', { text: '簽核確認' }));
-    app.appendChild(h('p', { cls: 'lede', text: '這裡列出已匯入、等待確認的內容。按下確認，系統會用您目前登入的身分簽核；內容若在匯入後被改過，該列自動失效。' }));
+    app.appendChild(h('p', { cls: 'lede', text: '逐頁看過內容後再確認；系統只接受您在這一頁實際看過的列。極高風險與需要兩人確認的列，要一列一列確認。內容若在匯入後被改過，該列自動失效。' }));
     var box = h('div'); app.appendChild(box);
-    function load() {
-      api('sign.pending', {}).then(function (d) {
+    var pageOf = {};
+    var tok = routeToken();
+    function recLine(rc) {
+      if (!rc) return null;
+      var st = Object.keys(rc.states || {}).map(function (k) { return k + ' ' + rc.states[k]; }).join('、');
+      var rs = rc.reasons ? Object.keys(rc.reasons).map(function (k) { return k + ' ' + rc.reasons[k]; }).join('、') : '';
+      var txt = rc.uploaded !== null ? '上傳 ' + rc.uploaded + ' 列＝暫存 ' + rc.staged + '＋拒收 ' + rc.rejected + (rs ? '（' + rs + '）' : '') + '；目前：' + st + (rc.balanced === false ? '。⚠ 列數對不上，請勿確認並通知系統管理者' : '')
+        : '暫存 ' + rc.staged + ' 列；目前：' + st + '。' + rc.note;
+      return h('p', { cls: rc.balanced === false ? 'err' : 'hint', text: txt });
+    }
+    function load(batchId) {
+      api('sign.pending', batchId ? { batchId: batchId, page: pageOf[batchId] || 1 } : {}).then(function (d) {
+        if (!routeAlive(tok)) return;
         clear(box);
         if (!d.batches.length) { box.appendChild(h('p', { cls: 'hint', text: '目前沒有待確認的簽核。' })); return; }
         d.batches.forEach(function (b) {
@@ -2068,18 +2240,28 @@
           var risk = Object.keys(b.by_risk).map(function (k) { return k + ' ' + b.by_risk[k]; }).join('、');
           sec.appendChild(h('h3', { text: '批次 ' + b.batch_id + '：共 ' + b.n + ' 列，您可確認 ' + b.mine + ' 列' }));
           sec.appendChild(h('p', { cls: 'hint', text: '風險：' + risk + (b.need2 ? '。其中 ' + b.need2 + ' 列需要兩位不同同仁確認（已有一人確認 ' + b.waiting2 + ' 列）。' : '。') }));
-          var det = h('details', null, h('summary', { text: '逐列內容（' + b.rows.length + ' 列）' }));
-          det.appendChild(stackTable(h('table', { cls: 't' }, h('tr', null, ['鍵', '裁決', '風險', '職類', '內容', ''].map(function (x) { return h('th', { text: x }); })),
-            b.rows.map(function (r) { return h('tr', null, h('td', { text: r.key }), h('td', { text: r.verdict }), h('td', { text: r.risk + (r.need2 ? '（雙簽）' : '') }), h('td', { text: r.roles || '—' }), h('td', null, h('pre', { cls: 'sign-pre', text: r.preview })), h('td', { text: r.first })); }))));
-          sec.appendChild(det);
-          if (b.mine) {
-            var btn = h('button', { cls: 'btn', type: 'button', text: '以我的登入身分確認這 ' + b.mine + ' 列', on: { click: function () {
-              btn.disabled = true;
-              api('sign.confirm', { batchId: b.batch_id }, { idemKey: uid() }).then(function (r) {
-                toast('已套用 ' + r.applied + ' 列' + (r.waiting2 ? '；' + r.waiting2 + ' 列等第二位確認' : '') + (r.stale ? '；' + r.stale + ' 列因內容變更失效' : '') + (r.skipped ? '；略過 ' + r.skipped + ' 列' : ''));
-                load();
-              }).catch(function (e) { btn.disabled = false; fail(e, sec); });
-            } } });
+          var rl = recLine(b.reconcile); if (rl) sec.appendChild(rl);
+          if (!b.mine) { box.appendChild(sec); return; }
+          var nav = h('div', { cls: 'inline' },
+            h('button', { cls: 'btn quiet', type: 'button', text: '上一頁', disabled: b.page <= 1, on: { click: function () { pageOf[b.batch_id] = b.page - 1; load(b.batch_id); } } }),
+            h('span', { cls: 'muted', text: '第 ' + b.page + '／' + b.pages + ' 頁（每頁 ' + d.page_size + ' 列，極高與高風險排在前面）' }),
+            h('button', { cls: 'btn quiet', type: 'button', text: '下一頁', disabled: b.page >= b.pages, on: { click: function () { pageOf[b.batch_id] = b.page + 1; load(b.batch_id); } } }));
+          sec.appendChild(nav);
+          var soloTok = {}; (b.view.solo || []).forEach(function (x) { soloTok[x.row_id] = x.token; });
+          var confirm = function (ids, token, btn) {
+            btn.disabled = true;
+            api('sign.confirm', { batchId: b.batch_id, rowIds: ids, viewToken: token }, { idemKey: uid() }).then(function (r) {
+              toast('已套用 ' + r.applied + ' 列' + (r.waiting2 ? '；' + r.waiting2 + ' 列等第二位確認' : '') + (r.stale ? '；' + r.stale + ' 列因內容變更失效' : '') + (r.skipped ? '；略過 ' + r.skipped + ' 列' : ''));
+              load(b.batch_id);
+            }).catch(function (e) { btn.disabled = false; fail(e, sec); });
+          };
+          sec.appendChild(stackTable(h('table', { cls: 't' }, h('tr', null, ['鍵', '裁決', '風險', '職類', '內容', ''].map(function (x) { return h('th', { text: x }); })),
+            b.rows.map(function (r) {
+              var act = r.solo ? h('button', { cls: 'btn quiet', type: 'button', text: '確認這一列', on: { click: function (e) { confirm([r.row_id], soloTok[r.row_id], e.target); } } }) : h('span', { cls: 'muted', text: '隨本頁確認' });
+              return h('tr', null, h('td', { text: r.key }), h('td', { text: r.verdict }), h('td', { text: (r.risk || '—') + (r.need2 ? '（兩人確認）' : '') }), h('td', { text: r.roles || '—' }), h('td', null, h('pre', { cls: 'sign-pre', text: r.preview })), h('td', null, r.first ? h('div', { cls: 'muted', text: r.first }) : null, act));
+            }))));
+          if (b.view.bulk_ids.length) {
+            var btn = h('button', { cls: 'btn', type: 'button', text: '我已看過本頁，確認其餘 ' + b.view.bulk_ids.length + ' 列', on: { click: function () { confirm(b.view.bulk_ids, b.view.bulk_token, btn); } } });
             sec.appendChild(btn);
           }
           box.appendChild(sec);
@@ -2094,9 +2276,13 @@
     var wait = h('p', { cls: 'hint', role: 'status', text: '檢查中，可能需要 1–3 分鐘；可先離開此頁。' }); app.appendChild(wait);
     var tok = location.hash, alive = function () { return location.hash === tok && document.body.contains(wait); };
     var _ap = app; app = { appendChild: function (x) { if (alive()) { _ap.appendChild(x); wait.textContent = ''; } return x; } };
+    api('admin.perf', {}).then(function (pf) {
+      var nm = { lcp: '最大內容繪製 LCP（毫秒，目標 ≤2500）', inp: '互動延遲 INP（毫秒，目標 ≤200）', cls: '版面位移 CLS（目標 ≤0.1）' };
+      if (alive()) _ap.appendChild(h('section', { cls: 'panel' }, h('h3', { text: '系統效能（近 28 天實際使用，第 75 百分位）' }), h('ul', null, Object.keys(nm).map(function (k) { var x = pf[k]; return h('li', { text: nm[k] + '：' + (x.n ? x.p75_upper + '（' + x.n + ' 次）' + (x.pass ? '，達標' : '，未達標') : '尚無資料') }); })), h('p', { cls: 'hint', text: '數值為所在區間的上界（保守估計）；滿 28 天才作正式驗收。' })));
+    }).catch(function () { });
     api('admin.selfcheck', {}).then(function (r) { app.appendChild(h('section', { cls: 'panel' }, h('h3', { text: '部署檢查' }), h('ul', null, r.lines.map(function (l) { return h('li', { text: l }); })))); return api('admin.dictReport', {}); })
-      .then(function (d) { app.appendChild(h('section', { cls: 'panel' }, h('h3', { text: '字典自檢：錯誤 ' + d.errors.length + '、警告 ' + d.warnings.length }),
-        d.warnings.length > 50 ? h('p', { cls: 'hint', text: '錯誤全部列出；警告只顯示前 50 筆（共 ' + d.warnings.length + ' 筆），完整清單見內容建置報告。' }) : null,
+      .then(function (d) { app.appendChild(h('section', { cls: 'panel' }, h('h3', { text: '字典自檢：錯誤 ' + d.errors.length + '、警告 ' + (d.warnings_total !== undefined ? d.warnings_total : d.warnings.length) }),
+        d.warnings.length > 50 ? h('p', { cls: 'hint', text: '錯誤全部列出；警告只顯示前 50 筆（共 ' + (d.warnings_total !== undefined ? d.warnings_total : d.warnings.length) + ' 筆），完整清單見內容建置報告。' }) : null,
         h('ul', null, d.errors.concat(d.warnings.slice(0, 50)).map(function (l) { return h('li', { text: l }); })))); })
       .catch(function (e) { if (alive()) fail(e, _ap); });
   }
@@ -2275,5 +2461,20 @@
 
   /* ---------- 啟動 ---------- */
   if (!CFG.apiUrl) { clear($('app')).appendChild(h('p', { cls: 'alert high', text: '尚未設定 config.js（apiUrl）。請依部署指南填寫。' })); return; }
-  showLogin();
+  // v1.36.2 A73-22：跳到主要內容（鍵盤第一個停駐點；不改網址，避免觸發路由）
+  (function () { var sk = h('a', { cls: 'skip', href: '#', text: '跳到主要內容', on: { click: function (e) { e.preventDefault(); var m = $('app'); var t = m.querySelector('h1') || m; if (!t.hasAttribute('tabindex')) t.setAttribute('tabindex', '-1'); t.focus(); } } }); document.body.insertBefore(sk, document.body.firstChild); })();
+  // v1.36.2 A73-37：Core Web Vitals 實際使用資料（LCP、INP、CLS 三個數字；不含病人資料與網址）
+  (function perfCollect() {
+    if (!('PerformanceObserver' in window)) return;
+    var V = { lcp: 0, cls: 0, inp: 0 }, sent = false;
+    var obs = function (type, fn, extra) { try { new PerformanceObserver(function (l) { l.getEntries().forEach(fn); }).observe(Object.assign({ type: type, buffered: true }, extra || {})); } catch (e) { } };
+    obs('largest-contentful-paint', function (e) { V.lcp = Math.max(V.lcp, e.startTime); });
+    obs('layout-shift', function (e) { if (!e.hadRecentInput) V.cls += e.value; });
+    obs('event', function (e) { if (e.interactionId) V.inp = Math.max(V.inp, e.duration); }, { durationThreshold: 16 });
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState !== 'hidden' || sent || !S.session) return; sent = true;
+      try { fetch(CFG.apiUrl, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'perf.log', payload: { lcp: Math.round(V.lcp), cls: Math.round(V.cls * 1000) / 1000, inp: Math.round(V.inp) }, session: S.session, clientVersion: CLIENT_VERSION_ }) }); } catch (e) { }
+    });
+  })();
+  if (!sessResume()) showLogin();
 })();

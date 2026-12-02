@@ -37,7 +37,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 /* ---------- 版面 ---------- */
 main { max-width: 1180px; margin: 0 auto; padding: var(--s5) var(--s4) 120px; }
-.grid2 { display: grid; gap: var(--s5); grid-template-columns: 1fr; }
+.grid2 { display: grid; gap: var(--s5); grid-template-columns: minmax(0, 1fr); } /* v1.36.1 A73-17：390 px 不被子元素撐寬 */
 @media (min-width: 960px) { .grid2 { grid-template-columns: minmax(0, 1fr) 340px; align-items: start; } .grid2 > aside { position: sticky; top: 72px; } }
 h1 { font-size: var(--t-xl); line-height: 1.3; margin: 0 0 var(--s2); letter-spacing: .01em; }
 h2 { font-size: var(--t-lg); line-height: 1.35; margin: var(--s6) 0 var(--s3); }
@@ -510,3 +510,44 @@ body.pview .nav, body.pview .who { display: none; }
 .his-sum ul { margin: 0; padding-left: 1.2em; }
 .his-install { max-width: 760px; margin: 0 auto; padding: var(--s4, 24px); }
 .his-links .btn { display: inline-block; cursor: grab; }
+
+/* v1.35.7 A73-03：路由檢視容器不參與版面 */
+.route-view { display: contents; }
+.chip .chip-sub { margin-left: var(--s2); padding-left: var(--s2); border-left: 1px solid currentColor; font-size: var(--t-xs); opacity: .9; }
+.handover-summary { border-left: 4px solid var(--teal); }
+.handover-summary .hsum { display: grid; grid-template-columns: max-content 1fr; gap: var(--s1) var(--s4); margin: 0; }
+.handover-summary dt { font-weight: 700; color: var(--ink-2); }
+.handover-summary dd { margin: 0; }
+@media (max-width: 600px) { .handover-summary .hsum { grid-template-columns: 1fr; } .handover-summary dd { margin-bottom: var(--s2); } }
+/* v1.36.1 A73-17：窄畫面頁首——主要 5 項＋「更多」，不橫向捲動、不直排醫院名 */
+.nav-more { display: none; }
+@media (max-width: 960px) {
+  .brand small { display: none; }
+  .who > span:first-child { display: none; }
+  .nav { overflow: visible; position: relative; flex-wrap: nowrap; }
+  .nav a.nav-2 { display: none; }
+  .nav-more { display: inline-flex; }
+  .nav.open { flex-wrap: wrap; }
+  .nav.open a.nav-2 { display: inline-flex; }
+}
+@media (max-width: 640px) { .nav { flex-wrap: wrap; } }
+.busy { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); z-index: 50; background: var(--ink); color: #fff; padding: 6px 14px; border-radius: 999px; font-size: var(--t-sm); box-shadow: 0 2px 8px rgba(0,0,0,.15); }
+@media print { .busy { display: none !important; } }
+.nav { align-items: center; }
+.nav-more { white-space: nowrap; }
+.ptitle .pt-h1 { display: inline; font-size: inherit; margin: 0; font-weight: inherit; }
+.skip { position: absolute; left: -9999px; top: 0; z-index: 100; background: var(--surface); padding: var(--s2) var(--s3); border: 2px solid var(--teal); }
+.skip:focus { left: var(--s3); top: var(--s2); }
+#gsi { max-width: 300px; }
+.pv-progress { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s3); margin: var(--s4) 0; }
+.pv-progress .pvp { border: 1px solid var(--line-strong); border-radius: var(--r-md); padding: var(--s3); background: var(--surface); }
+.pv-progress .pvp b { display: block; font-size: var(--t-xxl); color: var(--teal-2); }
+.pv-progress .pvp span { font-size: 18px; }
+@media (max-width: 600px) { .pv-progress { grid-template-columns: 1fr; } }
+/* v1.36.2 A73-36：病人端（給病人看、單張、隨身卡）最小字級 18 px */
+.pv, .pv li, .pv p, .wallet-card, .wallet-card li { font-size: max(18px, 1em); }
+.checklist { list-style: none; padding-left: 0; } .checklist .box { font-size: 20px; }
+
+/* v1.37.0 D73-09：安全提示長訊息分行 */
+.alert .alert-lines { margin: 0; padding-left: 1.2em; }
+.alert .alert-lines li { margin: .15em 0; }
