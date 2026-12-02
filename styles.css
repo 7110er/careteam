@@ -551,3 +551,7 @@ body.pview .nav, body.pview .who { display: none; }
 /* v1.37.0 D73-09：安全提示長訊息分行 */
 .alert .alert-lines { margin: 0; padding-left: 1.2em; }
 .alert .alert-lines li { margin: .15em 0; }
+
+/* v1.37.2：Google 登入按鈕後備樣式（GIS 內嵌樣式若因 CSP 雜湊不符被擋，圖示不致放大成整頁） */
+#gsi { max-width: 300px; }
+#gsi svg { width: 18px; height: 18px; flex: none; }
