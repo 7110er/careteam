@@ -1,5 +1,5 @@
 /* CareTeam 前端（原生 JS；不拼接 HTML，所有文字以 textContent 輸出） */
-var CLIENT_VERSION_ = '1.40.0'; // v1.37.2：版本隨網頁程式碼發佈（不再依 config.js 的 clientVersion，部署時不必改 config.js）；須與後端 APP_VERSION 主次版號一致（測試 b104）
+var CLIENT_VERSION_ = '1.41.0'; // v1.37.2：版本隨網頁程式碼發佈（不再依 config.js 的 clientVersion，部署時不必改 config.js）；須與後端 APP_VERSION 主次版號一致（測試 b104）
 (function () {
   'use strict';
   var CFG = window.CARETEAM_CONFIG || {};
@@ -1314,7 +1314,7 @@ foldDone(d.ack.length >= 4, '承接（四段已確認，展開重看）',       
       } else card.appendChild(h('p', { cls: 'alert mid', text: '此層講法尚未簽核，請口頭說明。' }));
       if (q.lens) card.appendChild(h('div', { cls: 'text' }, h('b', { text: '您的職類面向：' }), q.lens.depth, h('div', { text: q.lens.text })));
       if (q.advanced) card.appendChild(h('div', { cls: 'muted', text: '進階：' + q.advanced }));
-      if (q.med_card) { card.appendChild(h('details', { cls: 'medfold', open: S.me.novice || null }, h('summary', { text: '用藥說明七欄：' + (q.med_card.name || '') + '（為什麼吃、怎麼吃、不舒服時…）' }), medCard(q.med_card))); if (q.med_card.med_class) card.appendChild(refBadge('medclass', q.med_card.med_class, q.med_card.name || q.med_card.med_class)); }
+      if (q.med_card) { card.appendChild(h('details', { cls: 'medfold', open: S.me.novice || ['OAC', 'INSULIN', 'SU', 'OPIOID'].indexOf(q.med_card.med_class) >= 0 || null }, h('summary', { text: '用藥說明七欄：' + (q.med_card.name || '') + '（為什麼吃、怎麼吃、不舒服時…）' }), medCard(q.med_card))); if (q.med_card.med_class) card.appendChild(refBadge('medclass', q.med_card.med_class, q.med_card.name || q.med_card.med_class)); }
       if (q.device) card.appendChild(h('div', null, h('b', { text: q.device.name + '步驟（★為關鍵）' }), h('ol', null, q.device.steps.map(function (s) { return h('li', { text: s + (q.device.critical.indexOf(s) >= 0 ? ' ★' : '') }); }))));
       if (q.proxy_script) card.appendChild(h('p', { cls: 'alert info', text: '代講講稿：' + q.proxy_script }));
     }

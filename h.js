@@ -12,7 +12,7 @@
   var token = (location.hash || '').slice(1);
   history.replaceState(null, '', location.pathname); // 不在網址列與歷史保留權杖
   function post(action, payload) {
-    return fetch(CFG.apiUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: action, payload: payload, clientVersion: '1.40.0' /* v1.37.2：隨網頁程式碼發佈；與 app.js CLIENT_VERSION_ 同步（測試 b104） */ }) }).then(function (r) { return r.json(); });
+    return fetch(CFG.apiUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: action, payload: payload, clientVersion: '1.41.0' /* v1.37.2：隨網頁程式碼發佈；與 app.js CLIENT_VERSION_ 同步（測試 b104） */ }) }).then(function (r) { return r.json(); });
   }
   function msg(t) { while (app.firstChild) app.removeChild(app.firstChild); app.appendChild(h('div', { cls: 'sheet large' }, h('p', { text: t }))); }
   if (!/^[a-f0-9]{40}$/.test(token)) { msg('連結無效。請向照護人員索取紙本單張。'); return; }
@@ -21,6 +21,7 @@
     var D = r.data.handout, hid = function (k) { return !!D['hidden_' + k]; }, U = function (k, d) { return (D.ui && D.ui[k]) || d; };
     var s = h('article', { cls: 'sheet large' });
     s.appendChild(h('h1', { text: '今天的照護重點' }));
+    if (r.data.updated) s.appendChild(h('p', { cls: 'alert', role: 'status', text: '此單張已更新（第 ' + r.data.updated.rev + ' 版），請以本頁為準' + (r.data.updated.reason ? '：' + r.data.updated.reason : '') + '。' }));
     s.appendChild(h('p', { cls: 'muted', text: D.hospital + '｜' + D.date + '｜' + D.role }));
     s.appendChild(h('p', { cls: 'alert info', text: '這個網頁 15 分鐘後會失效，請現在截圖保存。' }));
     if (!hid('points') && D.points.length) s.appendChild(h('section', null, h('h2', { text: '這次的重點' }), D.points.map(function (p) { return h('div', null, p.core ? h('p', { cls: 'core', text: p.core }) : null, p.keypoint && !p.text && p.keypoint !== p.core ? h('p', { text: p.keypoint }) : null, p.text ? h('p', { text: p.text }) : null, p.also ? h('p', { cls: 'muted', text: p.also }) : null); })));
