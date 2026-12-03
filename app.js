@@ -1,5 +1,5 @@
 /* CareTeam 前端（原生 JS；不拼接 HTML，所有文字以 textContent 輸出） */
-var CLIENT_VERSION_ = '1.41.0'; // v1.37.2：版本隨網頁程式碼發佈（不再依 config.js 的 clientVersion，部署時不必改 config.js）；須與後端 APP_VERSION 主次版號一致（測試 b104）
+var CLIENT_VERSION_ = '1.42.0'; // v1.37.2：版本隨網頁程式碼發佈（不再依 config.js 的 clientVersion，部署時不必改 config.js）；須與後端 APP_VERSION 主次版號一致（測試 b104）
 (function () {
   'use strict';
   var CFG = window.CARETEAM_CONFIG || {};
@@ -627,6 +627,7 @@ var CLIENT_VERSION_ = '1.41.0'; // v1.37.2：版本隨網頁程式碼發佈（�
   /** v1.5（D55-05）答案狀態五類：可直接使用／需要補問／需轉介／內容未核准／資料不足 */
   function pqStatus(b, x) {
     if (!x.answer) return ['資料不足', 'st-none'];
+    if (x.pilot) return ['試行・請核閱後使用', 'st-unsigned'];
     if (x.signed === false) return ['內容未核准', 'st-unsigned'];
     var d = S.draft, e = x.ask_element && (b.elements_bedside || []).filter(function (y) { return y.id === x.ask_element && y.mine && y.due; })[0];
     if (e && !(d && d.elements && d.elements[e.id] !== undefined)) return ['需要補問', 'st-ask'];
@@ -845,7 +846,7 @@ var CLIENT_VERSION_ = '1.41.0'; // v1.37.2：版本隨網頁程式碼發佈（�
     var by = {}; (K.claims || []).forEach(function (c) { by[c.id] = c; });
     var L = ids.map(function (i) { return by[i]; }).filter(Boolean); if (!L.length) return null;
     return h('ul', { cls: 'kit-claims' }, L.map(function (c) {
-      return h('li', null, h('span', { cls: 'chip' + (c.signed ? '' : ' warn'), text: c.facet + (c.signed ? '' : '・內容未核准') }), h('span', { text: ' ' + c.text }),
+      return h('li', null, h('span', { cls: 'chip' + (c.signed ? '' : ' warn'), text: c.facet + (c.pilot ? '・試行（待簽核）' : (c.signed ? '' : '・內容未核准')) }), h('span', { text: ' ' + c.text }),
         h('div', { cls: 'hint', text: '強度 ' + c.strength + '｜' + c.loc + (c.not_for ? '｜不適用：' + c.not_for : '') + (c.tw ? '｜台灣適用性：' + c.tw : '') }));
     }));
   }
@@ -855,7 +856,7 @@ var CLIENT_VERSION_ = '1.41.0'; // v1.37.2：版本隨網頁程式碼發佈（�
     if (K.hidden) { box.appendChild(h('p', { cls: 'muted', text: K.reason })); return box; }
     if (!K.cards.length) box.appendChild(h('p', { cls: 'muted', text: '本職類在本病人現有疾病沒有已核准的工作卡。' }));
     K.cards.forEach(function (k) {
-      var art = h('article', { cls: 'kit-card' }, h('h3', { text: k.disease_name + '｜' + k.triage + (k.signed ? '' : '（內容未核准）') }));
+      var art = h('article', { cls: 'kit-card' }, h('h3', { text: k.disease_name + '｜' + k.triage + (k.pilot ? '（試行，待簽核）' : (k.signed ? '' : '（內容未核准）')) }));
       // v1.16.0：實質能力欄；空白者標「待補」
       [['必要輸入', k.need || (k.triage !== '僅辨識轉介' ? '（待補）' : '')], ['判斷邊界', k.boundary || (k.triage !== '僅辨識轉介' ? '（待補）' : '')], ['轉介時機', k.when || (k.triage === '僅辨識轉介' ? '（待補）' : '')], ['交接資料', k.handoff || (k.triage === '僅辨識轉介' ? '（待補）' : '')]].forEach(function (x) { if (x[1]) art.appendChild(h('p', { cls: /待補/.test(x[1]) ? 'muted' : '' }, h('b', { text: x[0] + '：' }), h('span', { text: x[1] }))); });
       [['先問', k.ask], ['先做', k.act], ['轉介', k.refer], ['追蹤升級', k.follow]].forEach(function (x) { if (x[1]) art.appendChild(h('p', null, h('b', { text: x[0] + '：' }), h('span', { text: x[1] }))); });
@@ -1295,6 +1296,7 @@ foldDone(d.ack.length >= 4, '承接（四段已確認，展開重看）',       
     var tag = q.direct ? '直接教回' : q.cat;
     card.appendChild(h('div', { cls: 'head' }, ladder(q.current_level !== undefined ? q.current_level : 0, q.target, q.teach_level), h('div', { cls: 'core', text: q.item_id === 'HELP' ? q.title : q.core }),
       h('span', { cls: 'chip ' + (q.safety ? 'risk' : (['新', '升階', '差額'].indexOf(q.cat) >= 0 ? 'new' : 'ok')), text: tag + '：教到「' + (LV[q.teach_level] || ('L' + q.teach_level)) + '」' })));
+    if (q.pilot) card.appendChild(h('p', { cls: 'alert mid', text: '試行內容（AI 依 DynaMed／Lexidrug 草擬，待團隊簽核）：請確認正確且適用這位病人後再教；不適用請跳過並於交班留言回報。' }));
     card.appendChild(h('div', { cls: 'why', text: [q.learner, q.grade].concat(q.reasons || []).filter(Boolean).join('｜') }));
     if (q.helps && q.helps.length >= 2) card.appendChild(h('div', { cls: 'muted', 'data-helps': '1', text: '一次衛教可協助：' + q.helps.map(function (x) { return x.name; }).join('、') + '（各疾病特有內容仍須另確認）' }));
     if (q.item_id === 'HELP') {
@@ -1744,6 +1746,18 @@ foldDone(d.ack.length >= 4, '承接（四段已確認，展開重看）',       
         h('ul', null, tick(C.safety, '安全底線（求助與生存必需）'), tick(C.coverage, '全貌交付（本職類主題皆已教回或交付）'), tick(C.continuity, '接續安排')),
         C.gaps && C.gaps.length ? h('p', { cls: 'muted', text: '缺口：' + C.gaps.join('；') + '。可回今日名單用交班或轉介補上。' }) : null));
     }
+    // v1.42.0 試行核閱：正式病人單張含尚未經團隊簽核之試行內容時，確認者須逐段核閱勾選（後端比對清單完全一致才放行）
+    E.pilotAck = E.pilotAck || {};
+    if ((D.pilot || []).length) {
+      var pbox = h('section', { cls: 'panel noprint pilot-review', 'aria-label': '試行內容核閱' }, h('h2', { text: '試行內容核閱（' + D.pilot.length + ' 段，尚未經團隊簽核）' }),
+        h('p', { cls: 'muted', text: '以下內容為 AI 依 DynaMed／Lexidrug 草擬、待團隊簽核的試行句。請逐段確認正確且適用這位病人後勾選；不適用者請在單張上刪除該條目。求助、停藥、劑量相關內容不會出現在試行範圍。' }));
+      D.pilot.forEach(function (x) {
+        var key = x.t + ':' + x.k, id = 'pk_' + key.replace(/[^A-Za-z0-9_]/g, '_');
+        var cb = h('input', { type: 'checkbox', id: id, checked: !!E.pilotAck[key] || null, on: { change: function (e) { if (e.target.checked) E.pilotAck[key] = 1; else delete E.pilotAck[key]; } } });
+        pbox.appendChild(h('label', { cls: 'inline pilot-row', for: id }, cb, h('span', { text: x.text || x.k })));
+      });
+      app.appendChild(pbox);
+    }
     var sheet = h('article', { cls: 'sheet' + (large ? ' large' : ''), id: 'sheet' });
     var layerField = h('div', { cls: 'field noprint layer-field' }, h('span', { cls: 'lab', text: '列印範圍' }));
     app.appendChild(layerField);
@@ -1820,12 +1834,13 @@ foldDone(d.ack.length >= 4, '承接（四段已確認，展開重看）',       
       E.selfWritten.forEach(function (x, i) { sheet.appendChild(h('p', { cls: 'edit-line', text: x })); });
       var self = h('input', { type: 'text', cls: 'noprint', 'aria-label': '新增自寫說明', placeholder: '新增一句自寫說明（會加註「含照護者補充說明」）', on: { change: function (e) { var v = e.target.value.trim(); if (!v) return; var er = lit(v); if (er.length) { toast(er[0]); return; } E.selfWritten.push(v); draw(); } } });
       sheet.appendChild(self);
-      sheet.appendChild(h('div', { cls: 'foot', text: '依據：' + (D.footer.sources.join('、') || '院內簽核內容') + (E.selfWritten.length || (D.self || []).length ? '｜含照護者補充說明（未經內容庫簽核）' : '') + (D.footer.individualized ? '｜含照護者個別化內容' : '') + '｜本單張不含姓名與病歷號' }));
+      sheet.appendChild(h('div', { cls: 'foot', text: '依據：' + (D.footer.sources.join('、') || '院內簽核內容') + (E.selfWritten.length || (D.self || []).length ? '｜含照護者補充說明（未經內容庫簽核）' : '') + ((D.pilot || []).length ? '｜部分內容為試行版，已由本院照護人員當次核閱' : '') + (D.footer.individualized ? '｜含照護者個別化內容' : '') + '｜本單張不含姓名與病歷號' }));
     }
     draw();
     // 由題庫加入（同病人適用、已簽核；存檔時後端再驗）
     var bank = (S.b && S.b.person && S.b.person.person_id === H.pid ? (S.b.alternatives || []).concat(S.b.queue || []) : []).filter(function (q, k, a) { return q.item_id && q.item_id !== 'HELP' && a.findIndex(function (z) { return z.item_id === q.item_id; }) === k && !D.points.some(function (x) { return x.item_id === q.item_id; }); });
     var tools = h('section', { cls: 'panel noprint ho-tools' }, h('h2', { text: '編輯工具' }));
+    if (bank.some(function (q) { return q.pilot; })) { var paa = h('input', { type: 'checkbox', id: 'pilotadd', checked: E.pilotAddAck || null, on: { change: function () { E.pilotAddAck = paa.checked; } } }); tools.appendChild(h('label', { cls: 'inline', for: 'pilotadd' }, paa, '加入的試行項目已核閱、適用這位病人')); }
     if (bank.length) tools.appendChild(h('details', null, h('summary', { text: '由題庫加入其他已簽核項目（' + bank.length + '）' }), h('ul', { cls: 'list' }, bank.slice(0, 15).map(function (q) { var on = E.add.indexOf(q.item_id) >= 0; return h('li', null, h('div', { cls: 'main', text: q.core }), h('button', { cls: 'btn quiet', type: 'button', text: on ? '取消加入' : '加入', on: { click: function (ev) { var k = E.add.indexOf(q.item_id); if (k >= 0) E.add.splice(k, 1); else E.add.push(q.item_id); ev.target.textContent = E.add.indexOf(q.item_id) >= 0 ? '取消加入' : '加入'; toast(E.add.indexOf(q.item_id) >= 0 ? '存檔時加入重點段' : '已取消'); } } })); }))));
     var phBox = h('div');
     tools.appendChild(h('details', { on: { toggle: function (e) { if (e.target.open && !phBox.dataset.loaded) { phBox.dataset.loaded = '1'; loadPhrases(); } } } }, h('summary', { text: '常用句（個人／單位共用）' }), phBox));
@@ -1860,6 +1875,8 @@ foldDone(d.ack.length >= 4, '承接（四段已確認，展開重看）',       
       if (E.helpContact !== undefined) o.helpContact = E.helpContact;
       if (E.large !== undefined) o.large = E.large;
       if (E.litOk) o.litOk = E.litOk;
+      o.pilotAck = Object.keys(E.pilotAck || {});
+      if (E.pilotAddAck) o.pilotAddAck = true;
       return o;
     }
     function save(qr, print) {

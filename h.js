@@ -12,7 +12,7 @@
   var token = (location.hash || '').slice(1);
   history.replaceState(null, '', location.pathname); // 不在網址列與歷史保留權杖
   function post(action, payload) {
-    return fetch(CFG.apiUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: action, payload: payload, clientVersion: '1.41.0' /* v1.37.2：隨網頁程式碼發佈；與 app.js CLIENT_VERSION_ 同步（測試 b104） */ }) }).then(function (r) { return r.json(); });
+    return fetch(CFG.apiUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: action, payload: payload, clientVersion: '1.42.0' /* v1.37.2：隨網頁程式碼發佈；與 app.js CLIENT_VERSION_ 同步（測試 b104） */ }) }).then(function (r) { return r.json(); });
   }
   function msg(t) { while (app.firstChild) app.removeChild(app.firstChild); app.appendChild(h('div', { cls: 'sheet large' }, h('p', { text: t }))); }
   if (!/^[a-f0-9]{40}$/.test(token)) { msg('連結無效。請向照護人員索取紙本單張。'); return; }
@@ -40,7 +40,7 @@
       D.next.note ? h('p', { text: D.next.note }) : null,
       NA && NA.note ? h('p', { text: NA.note }) : null)); }
     (D.self || []).forEach(function (t) { s.appendChild(h('p', { cls: 'edit-line', text: t })); });
-    s.appendChild(h('p', { cls: 'foot', text: '依據：' + ((D.footer.sources || []).join('、') || '院內簽核內容') + (D.footer.self_written ? '｜含照護者補充說明' : '') + (D.footer.individualized ? '｜含照護者個別化內容（' + (D.footer.editor_role || '') + '）' : '') + (D.footer.unsigned_clinical ? '｜部分文字未經題庫簽核' : '') }));
+    s.appendChild(h('p', { cls: 'foot', text: '依據：' + ((D.footer.sources || []).join('、') || '院內簽核內容') + (D.footer.self_written ? '｜含照護者補充說明' : '') + (D.footer.individualized ? '｜含照護者個別化內容（' + (D.footer.editor_role || '') + '）' : '') + (D.footer.unsigned_clinical ? '｜部分文字未經題庫簽核' : '') + (D.footer.pilot ? '｜部分內容為試行版，已由本院照護人員當次核閱' : '') }));
     var fb = h('section', { cls: 'panel' }, h('h2', { text: '幫我們做得更好（匿名）' }));
     var ans = {};
     var q = function (k, t) { return h('div', { cls: 'field' }, h('span', { cls: 'lab', text: t }), h('div', { cls: 'seg', role: 'group', 'aria-label': t }, ['是', '否'].map(function (v) { return h('button', { type: 'button', 'aria-pressed': 'false', text: v, on: { click: function (e) { ans[k] = v === '是'; Array.prototype.forEach.call(e.target.parentNode.children, function (b) { b.setAttribute('aria-pressed', String(b === e.target)); }); } } }); }))); };
