@@ -167,17 +167,47 @@
   // 回到住院醫囑畫面（只讀）
   function restore() { try { press(btn('LoadPatientOrderListData', '住院醫囑') || btn('LoadPatientOrderListData')); } catch (e) {} }
 
+  /* v1.42.1 自備 JSON 序列化（輸出與標準 JSON.stringify 對純資料逐字相同）：
+   * 院內舊網頁常載入 Prototype.js 等函式庫，改寫 Array.prototype.toJSON，使頁內 JSON.stringify 把陣列變成字串，
+   * 雜湊與 CareTeam 端（乾淨頁面）不一致而被拒收；書籤改用本函式，不依賴頁面的 JSON 與 toJSON。 —CT-SJ-BEGIN— */
+  function qs(s) {
+    var r = '"';
+    for (var i = 0; i < s.length; i++) {
+      var c = s.charCodeAt(i);
+      if (c === 34) r += '\\"'; else if (c === 92) r += '\\\\';
+      else if (c === 8) r += '\\b'; else if (c === 12) r += '\\f'; else if (c === 10) r += '\\n'; else if (c === 13) r += '\\r'; else if (c === 9) r += '\\t';
+      else if (c < 32) r += '\\u' + ('000' + c.toString(16)).slice(-4);
+      else if (c >= 0xD800 && c <= 0xDBFF && i + 1 < s.length && s.charCodeAt(i + 1) >= 0xDC00 && s.charCodeAt(i + 1) <= 0xDFFF) { r += s.charAt(i) + s.charAt(i + 1); i++; }
+      else if (c >= 0xD800 && c <= 0xDFFF) r += '\\u' + c.toString(16);
+      else r += s.charAt(i);
+    }
+    return r + '"';
+  }
+  function sj(v) {
+    if (v === null) return 'null';
+    var t = typeof v;
+    if (t === 'string') return qs(v);
+    if (t === 'number') return isFinite(v) ? String(v) : 'null';
+    if (t === 'boolean') return v ? 'true' : 'false';
+    if (Object.prototype.toString.call(v) === '[object Array]') { var a = []; for (var i = 0; i < v.length; i++) { var x = v[i]; a.push(x === undefined || typeof x === 'function' ? 'null' : sj(x)); } return '[' + a.join(',') + ']'; }
+    if (t === 'object') { var ks = Object.keys(v), o = []; for (var j = 0; j < ks.length; j++) { var y = v[ks[j]]; if (y === undefined || typeof y === 'function') continue; o.push(qs(ks[j]) + ':' + sj(y)); } return '{' + o.join(',') + '}'; }
+    return 'null';
+  }
+  /* —CT-SJ-END— */
   function sha256hex(str, cb) {
     if (window.crypto && crypto.subtle && window.TextEncoder) crypto.subtle.digest('SHA-256', new TextEncoder().encode(str)).then(function (b) { cb([].slice.call(new Uint8Array(b)).map(function (x) { return ('0' + x.toString(16)).slice(-2); }).join('')); }, function () { cb(''); });
     else cb('');
   }
+  var finished = false;
   function finish() {
+    if (finished) return; finished = true; // 只收尾一次，避免收尾後再改動交換包
     restore();
     P.notes = P.notes.concat(stat.notes);
     var o = {}; Object.keys(P).forEach(function (k) { o[k] = P[k]; });
-    sha256hex(JSON.stringify(o), function (h) {
-      P.integrity = { sha256: h };
-      var code = 'CARETEAM1:' + btoa(unescape(encodeURIComponent(JSON.stringify(P))));
+    var frozen = sj(o); // 雜湊與送出內容同一份凍結字串
+    sha256hex(frozen, function (h) {
+      P = JSON.parse(frozen); P.integrity = { sha256: h }; // JSON.parse 不受 toJSON 影響；之後送出的是凍結副本
+      var code = 'CARETEAM1:' + btoa(unescape(encodeURIComponent(sj(P))));
       var m = P.meds, n = function (x) { return x && x.captured ? x.lines.length : '未讀到'; };
       panel('已讀取：長期醫令 ' + n(m.inpatient) + '、出院帶藥 ' + n(m.discharge) + '、最近門診 ' + n(m.opd) + '、檢驗 ' + P.labs.items.length + ' 筆、診斷碼 ' + P.dx.codes.length + ' 個' +
         (P.notes.length ? '<br><small>' + P.notes.map(esc).join('；') + '</small>' : '') +
