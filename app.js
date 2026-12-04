@@ -1,5 +1,5 @@
 /* CareTeam 前端（原生 JS；不拼接 HTML，所有文字以 textContent 輸出） */
-var CLIENT_VERSION_ = '1.42.2'; // v1.37.2：版本隨網頁程式碼發佈（不再依 config.js 的 clientVersion，部署時不必改 config.js）；須與後端 APP_VERSION 主次版號一致（測試 b104）
+var CLIENT_VERSION_ = '1.42.3'; // v1.37.2：版本隨網頁程式碼發佈（不再依 config.js 的 clientVersion，部署時不必改 config.js）；須與後端 APP_VERSION 主次版號一致（測試 b104）
 (function () {
   'use strict';
   var CFG = window.CARETEAM_CONFIG || {};
@@ -2569,23 +2569,34 @@ foldDone(d.ack.length >= 4, '承接（四段已確認，展開重看）',       
     var P = S.his.pkt, out2 = h('div');
     app.appendChild(hisSummary(P));
     var act = h('section', { cls: 'panel' }, h('h3', { text: '帶入哪一位病人' }));
+    var sSel = h('select', { id: 'hisset', 'aria-label': '場域' }, [h('option', { value: '', text: '沿用目前場域' })].concat(S.info.enums.SETTING.map(function (x) { return h('option', { value: x, text: x }); })));
+    var hisOpen = function (mrn, by) {
+      api('openPatient', { mrn: mrn, birthYear: by, setting: sSel.value }).then(function (b) {
+        if (!b.found && !b.person) {
+          clear(out2).appendChild(h('p', { cls: 'alert mid', text: '這位病人尚未建檔。' }));
+          createForm(out2, { mrn: mrn, by: by, sex: P.patient.sex === 'M' ? '男' : P.patient.sex === 'F' ? '女' : '', setting: sSel.value || '住院', ward: hisWard(P.patient.unit), onCreated: function (nb) { hisBind(nb, out2); } });
+          return;
+        }
+        hisBind(b, out2);
+      }).catch(function (e) { fail(e, out2); });
+    };
     if (P.ident && P.ident.mrn) {
-      var sSel = h('select', { id: 'hisset', 'aria-label': '場域' }, [h('option', { value: '', text: '沿用目前場域' })].concat(S.info.enums.SETTING.map(function (x) { return h('option', { value: x, text: x }); })));
       act.appendChild(h('div', { cls: 'inline' }, h('div', { cls: 'field' }, h('label', { for: 'hisset', text: '場域' }), sSel),
-        h('button', { cls: 'btn', type: 'button', text: '開啟這位病人（末四碼 ' + String(P.ident.mrn).slice(-4) + '）', on: { click: function () {
-          api('openPatient', { mrn: P.ident.mrn, birthYear: P.ident.birth_year, setting: sSel.value }).then(function (b) {
-            if (!b.found && !b.person) {
-              clear(out2).appendChild(h('p', { cls: 'alert mid', text: '這位病人尚未建檔。' }));
-              createForm(out2, { mrn: P.ident.mrn, by: P.ident.birth_year, sex: P.patient.sex === 'M' ? '男' : P.patient.sex === 'F' ? '女' : '', setting: sSel.value || '住院', ward: hisWard(P.patient.unit), onCreated: function (nb) { hisBind(nb, out2); } });
-              return;
-            }
-            hisBind(b, out2);
-          }).catch(function (e) { fail(e, out2); });
+        h('button', { cls: 'btn', type: 'button', text: '開啟這位病人（末四碼 ' + String(P.ident.mrn).slice(-4) + '）', on: { click: function () { hisOpen(P.ident.mrn, P.ident.birth_year); } } })));
+    } else {
+      // v1.42.3 不含病歷號時，直接在這裡輸入病歷號與出生年開啟（不必繞回今日名單）；開啟後仍核對性別、年齡
+      var mIn = h('input', { id: 'hismrn', inputmode: 'numeric', autocomplete: 'off', 'aria-label': '病歷號' }), yIn = h('input', { id: 'hisby', inputmode: 'numeric', maxlength: '4', autocomplete: 'off', 'aria-label': '出生年（西元）' });
+      act.appendChild(h('p', { cls: 'hint', text: '這份資料不含病歷號。請輸入病歷號與出生年（西元）開啟這位病人；開啟後系統會核對性別與年齡，不符即停止帶入。' }));
+      act.appendChild(h('div', { cls: 'inline' }, h('div', { cls: 'field' }, h('label', { for: 'hismrn', text: '病歷號' }), mIn), h('div', { cls: 'field' }, h('label', { for: 'hisby', text: '出生年（西元）' }), yIn),
+        h('div', { cls: 'field' }, h('label', { for: 'hisset', text: '場域' }), sSel),
+        h('button', { cls: 'btn', type: 'button', text: '開啟並帶入', on: { click: function () {
+          var mv = String(mIn.value || '').trim(), yv = String(yIn.value || '').trim();
+          if (!/^[0-9A-Za-z]{3,16}$/.test(mv) || !/^(19|20)\d{2}$/.test(yv)) { clear(out2).appendChild(h('p', { cls: 'err', role: 'alert', text: '請輸入病歷號與 4 位數西元出生年' })); return; }
+          hisOpen(mv, yv);
         } } })));
     }
     if (S.b && S.b.person) act.appendChild(h('div', { cls: 'inline' }, h('span', { text: '目前開啟：' + (S.b.person.title || '未填稱謂') + '　' + S.b.person.tail }),
       h('button', { cls: 'btn ' + (P.ident ? 'ghost' : ''), type: 'button', text: '帶入目前開啟的病人', on: { click: function () { api('recomputeQueue', { personId: S.b.person.person_id }).then(function (b) { hisBind(b, out2); }).catch(function (e) { fail(e, out2); }); } } })));
-    if (!(P.ident && P.ident.mrn) && !(S.b && S.b.person)) act.appendChild(h('p', { cls: 'hint', text: '這份資料不含病歷號。請先在「今日名單」開啟這位病人（備診或床邊），再回到 MVAS 按一次書籤；或改用「含病歷號」書籤。' }));
     act.appendChild(h('button', { cls: 'btn quiet', type: 'button', text: '清除這份資料', on: { click: function () { hisClear('已清除'); route(); } } }));
     app.appendChild(act); app.appendChild(out2);
   }

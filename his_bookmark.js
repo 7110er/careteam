@@ -18,7 +18,16 @@
   function longNums(el) { var s = el.getAttribute('onclick') || '', a = [], m, re = /'(\d{10,})'/g; while ((m = re.exec(s))) a.push(m[1]); return a; }
   function btn(fn, label) { return q('[onclick]').filter(function (e) { return fnOf(e) === fn && (!label || nospace(e) === label); })[0] || null; }
   var base = btn('LoadPatientOrderListData'), stat = { notes: [] };
-  function samePt(b) { if (!base || !b) return false; var a1 = longNums(base), a2 = longNums(b); return a1.some(function (x) { return a2.indexOf(x) >= 0; }); }
+  /* v1.42.3 同一病人判定：MVAS 各載入鈕帶不同組長號碼（住院醫囑帶住院號等、歷次門診只帶病歷號），
+   * 以住院醫囑鈕的號碼為起點，經病人列其他載入鈕（同時帶兩種號碼者，如 Lab、入院病摘）連結成本病人號碼集，再比對。 */
+  var LINK = ['LoadPatientLMPDataSummaryByDoc', 'LoadPatientHistoryData', 'LoadPatientVitalSigns', 'LoadPatientBloodSugar', 'LoadPatientDiagnosisData', 'LoadPatientNursingCareRecord', 'LoadPatientConsult'];
+  var ANCHOR = (function () {
+    var set = base ? longNums(base).slice() : [], grew = true, cand = q('[onclick]').filter(function (e) { return LINK.indexOf(fnOf(e)) >= 0; });
+    while (grew) { grew = false; cand.forEach(function (e) { var a = longNums(e); if (a.some(function (x) { return set.indexOf(x) >= 0; })) a.forEach(function (x) { if (set.indexOf(x) < 0) { set.push(x); grew = true; } }); }); }
+    return set;
+  })();
+  var trusted = []; // 由已確認之本病人載入鈕新產生的連結（如歷次門診清單中的各次門診）
+  function samePt(b) { if (!base || !b) return false; if (trusted.indexOf(b) >= 0) return true; return longNums(b).some(function (x) { return ANCHOR.indexOf(x) >= 0; }); }
   function press(b) {
     if (!b) return false;
     if (ALLOW.indexOf(fnOf(b)) < 0) throw new Error('非白名單按鈕：' + fnOf(b));
@@ -50,6 +59,8 @@
     var one = function (arr, k) { var u = arr.filter(function (x, i) { return arr.indexOf(x) === i; }); if (u.length === 1) return u[0]; if (u.length > 1) amb.push(k); return null; };
     var b1 = one(bed, '床號'); if (b1) { out.bed = b1.replace('-', ' '); out.unit = b1.split('-')[0]; }
     out.sex = one(sex, '性別') || ''; var a1 = one(age, '年齡'); out.age = a1 === null ? null : a1;
+    // v1.42.3 MVAS 病歷號為「<td>病歷號 <值元素></td>」（標籤與值同格、值在子元素），不在無子元素的值格中；另於病人列 td 讀取
+    if (WITH_ID) q('td').forEach(function (e) { if (e.children.length > 1) return; var t = txt(e); if (t.length > 30) return; var r = /^病歷號\s*[:：]?\s*([0-9A-Za-z]{3,16})$/.exec(t); if (r && mrn.indexOf(r[1]) < 0) mrn.push(r[1]); });
     if (WITH_ID) { var m1 = one(mrn, '病歷號'), y1 = one(by, '出生年'); if (m1 && y1) ident = { mrn: m1, birth_year: y1 }; else stat.notes.push('未讀到唯一的病歷號與出生年，改用「先開啟病人」方式'); }
     if (amb.length) stat.notes.push('多於一個值而留空：' + amb.join('、'));
     return { patient: out, ident: ident };
@@ -101,27 +112,49 @@
   if (!base || !q('.td_Patient_value').length) { panel('請先在 MVAS 開啟病人頁（看得到「住院醫囑」按鈕）再按書籤。'); return; }
   var H = header(); P.patient = H.patient; if (H.ident) P.ident = H.ident;
   panel('讀取中：醫令…');
+  /** v1.42.3 MVAS 先建表頭、後分批填列：新表出現後等列數連續 3 次（約 0.6 秒）不變才讀，最多再等 6 秒 */
+  function settle(T0, cb) {
+    if (!T0) return cb(null);
+    var last = -1, same = 0, t0 = Date.now(), iv = setInterval(function () {
+      var T = orderTable(), n = T && T.t === T0.t ? T.t.rows.length : -2;
+      if (n === last) same++; else { same = 0; last = n; }
+      if (n === -2 || same >= 3 || Date.now() - t0 > 6000) { clearInterval(iv); cb(n === -2 ? orderTable() : T); }
+    }, 200);
+  }
+  /** 一般表格：列數連續 3 次不變才讀（最多 6 秒） */
+  function rowsSettle(t0, cb) {
+    if (!t0) return cb(null);
+    var last = -1, same = 0, s0 = Date.now(), iv = setInterval(function () {
+      var n = document.contains(t0) ? t0.rows.length : -2;
+      if (n === last) same++; else { same = 0; last = n; }
+      if (n === -2 || same >= 3 || Date.now() - s0 > 6000) { clearInterval(iv); cb(n === -2 ? null : t0); }
+    }, 200);
+  }
   /** 按下醫令篩選鈕後，等到「新的」醫令表出現；逾時仍是舊表即視為未讀到（不把前一份當成這一份） */
   function orderAfter(label, cb) {
     var prev = orderTable(), prevT = prev ? prev.t : null;
     if (!press(btn('LoadPatientOrderListData', label))) return cb(null, '找不到「' + label + '」篩選鈕');
-    waitFor(function () { var T = orderTable(); return T && T.t !== prevT ? T : null; }, function (T) { cb(T, T ? '' : (MULTI ? '頁面有 ' + MULTI + ' 個醫令表，無法確認屬本病人，已停止' : '「' + label + '」載入逾時或畫面未更新')); });
+    waitFor(function () { var T = orderTable(); return T && T.t !== prevT ? T : null; }, function (T0) { settle(T0, function (T) { cb(T, T ? '' : (MULTI ? '頁面有 ' + MULTI + ' 個醫令表，無法確認屬本病人，已停止' : '「' + label + '」載入逾時或畫面未更新')); }); });
   }
   var steps = [
-    function (next) { orderAfter('長期', function (T, why) { var l = T ? orderLines(true) : null; P.meds.inpatient = l ? { captured: true, lines: l } : { captured: false, lines: [], reason: why || '找不到醫令表' }; next(); }); },
+    function (next) { orderAfter('住院醫囑', function (T, why) { var l = T ? orderLines(true) : null; P.meds.inpatient = l ? { captured: true, lines: l } : { captured: false, lines: [], reason: why || '找不到醫令表' }; next(); }); },
     function (next) { orderAfter('出院帶藥', function (T, why) { var l = T ? orderLines(false) : null; P.meds.discharge = l ? { captured: true, lines: l } : { captured: false, lines: [], reason: why || '找不到醫令表' }; next(); }); },
-    function (next) { panel('讀取中：門診處方…'); if (!press(btn('LoadPatientSOAPHistory', '歷次門診'))) { P.meds.opd = { captured: false, lines: [], reason: '找不到「歷次門診」' }; return next(); }
-      waitFor(function () { return q('[onclick]').filter(function (e) { return fnOf(e) === 'DisplayPatientSOAP'; }).length ? 1 : null; }, function (ok) {
+    function (next) { panel('讀取中：門診處方…'); var preV = q('[onclick]').filter(function (e) { return fnOf(e) === 'DisplayPatientSOAP'; }); if (!press(btn('LoadPatientSOAPHistory', '歷次門診'))) { P.meds.opd = { captured: false, lines: [], reason: '找不到「歷次門診」' }; return next(); }
+      var newV = function () { return q('[onclick]').filter(function (e) { return fnOf(e) === 'DisplayPatientSOAP' && preV.indexOf(e) < 0; }); };
+      waitFor(function () { return newV().length ? 1 : null; }, function (ok) {
         if (!ok) { P.meds.opd = { captured: false, lines: [], reason: '沒有門診紀錄' }; return next(); }
-        var visits = q('[onclick]').filter(function (e) { return fnOf(e) === 'DisplayPatientSOAP'; }).map(function (e) { var tr = e.closest ? e.closest('tr') : null, d = tr ? rocDate(txt(tr)) : null; return { e: e, d: d }; });
+        trusted = trusted.concat(newV()); // 按下本病人「歷次門診」後新出現的各次門診連結
+        var visits = newV().map(function (e) { var tr = e.closest ? e.closest('tr') : null, d = tr ? rocDate(txt(tr)) : null; return { e: e, d: d }; });
         visits.sort(function (a, b) { return (b.d ? b.d.getTime() : 0) - (a.d ? a.d.getTime() : 0); });
-        var v = visits[0]; if (!press(v.e)) { P.meds.opd = { captured: false, lines: [], reason: '無法開啟最近一次門診' }; return next(); }
-        waitFor(function () { return q('table').filter(function (t) { return !t.querySelector('table') && t.rows.length && [].slice.call(t.rows[0].cells).map(nospace).indexOf('名稱') >= 0 && [].slice.call(t.rows[0].cells).map(nospace).indexOf('頻率') >= 0; })[0] || null; }, function (t) {
-          if (!t) { P.meds.opd = { captured: false, lines: [], reason: '找不到門診處方表' }; return next(); }
+        var v = visits[0], isOpd = function (t) { return !t.querySelector('table') && t.rows.length && [].slice.call(t.rows[0].cells).map(nospace).indexOf('名稱') >= 0 && [].slice.call(t.rows[0].cells).map(nospace).indexOf('頻率') >= 0; }, preT = q('table').filter(isOpd);
+        if (!press(v.e)) { P.meds.opd = { captured: false, lines: [], reason: '無法開啟最近一次門診' }; return next(); }
+        // v1.42.3 只取按下最近一次門診後「新出現」的處方表；新表不只一張則無法確認是哪一次，不讀
+        waitFor(function () { var nt = q('table').filter(function (t) { return isOpd(t) && preT.indexOf(t) < 0; }); return nt.length ? nt : null; }, function (nt) { rowsSettle(nt && nt.length === 1 ? nt[0] : null, function (t) {
+          if (!t) { P.meds.opd = { captured: false, lines: [], reason: nt && nt.length > 1 ? '畫面同時出現 ' + nt.length + ' 張門診處方表，無法確認屬最近一次，未讀取' : '找不到門診處方表' }; return next(); }
           var Hh = [].slice.call(t.rows[0].cells).map(nospace), g = function (r, n) { var i = Hh.indexOf(n); return i >= 0 ? txt(r.cells[i]) : ''; }, lines = [];
           [].slice.call(t.rows).slice(1).forEach(function (r) { if (r.cells.length !== Hh.length || !g(r, '頻率') || !g(r, '名稱')) return; lines.push([g(r, '名稱'), g(r, '劑量'), g(r, '途徑'), g(r, '頻率'), g(r, '天數') ? g(r, '天數') + '天' : ''].filter(Boolean).join(' ').slice(0, 200)); });
           P.meds.opd = { captured: true, lines: lines, d_ago: v.d ? daysAgo(v.d) : null }; next();
-        });
+        }); });
       }); },
     function (next) { panel('讀取中：檢驗…'); if (!press(btn('LoadPatientLMPDataSummaryByDoc', 'Lab'))) { P.labs.reason = '找不到檢驗按鈕'; return next(); }
       waitFor(function () { return btn('LoadPatientLMPDataSummaryByDoc', LAB_RANGE) || null; }, function (rb) {
