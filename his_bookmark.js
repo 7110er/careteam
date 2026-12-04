@@ -139,22 +139,41 @@
   var steps = [
     function (next) { orderAfter('住院醫囑', function (T, why) { var l = T ? orderLines(true) : null; P.meds.inpatient = l ? { captured: true, lines: l } : { captured: false, lines: [], reason: why || '找不到醫令表' }; next(); }); },
     function (next) { orderAfter('出院帶藥', function (T, why) { var l = T ? orderLines(false) : null; P.meds.discharge = l ? { captured: true, lines: l } : { captured: false, lines: [], reason: why || '找不到醫令表' }; next(); }); },
-    function (next) { panel('讀取中：門診處方…'); var preV = q('[onclick]').filter(function (e) { return fnOf(e) === 'DisplayPatientSOAP'; }); if (!press(btn('LoadPatientSOAPHistory', '歷次門診'))) { P.meds.opd = { captured: false, lines: [], reason: '找不到「歷次門診」' }; return next(); }
+    function (next) { panel('讀取中：門診處方…');
+      var isOpd = function (t) { return !t.querySelector('table') && t.rows.length && [].slice.call(t.rows[0].cells).map(nospace).indexOf('名稱') >= 0 && [].slice.call(t.rows[0].cells).map(nospace).indexOf('頻率') >= 0; };
+      var preV = q('[onclick]').filter(function (e) { return fnOf(e) === 'DisplayPatientSOAP'; }), preT0 = q('table').filter(isOpd);
+      if (!press(btn('LoadPatientSOAPHistory', '歷次門診'))) { P.meds.opd = { captured: false, lines: [], reason: '找不到「歷次門診」' }; return next(); }
       var newV = function () { return q('[onclick]').filter(function (e) { return fnOf(e) === 'DisplayPatientSOAP' && preV.indexOf(e) < 0; }); };
+      var newT = function () { return q('table').filter(function (t) { return isOpd(t) && preT0.indexOf(t) < 0; }); };
+      var readOpd = function (t0, v) { rowsSettle(t0, function (t) {
+        if (!t) { P.meds.opd = { captured: false, lines: [], reason: '門診處方表載入後消失' }; return next(); }
+        var Hh = [].slice.call(t.rows[0].cells).map(nospace), g = function (r, n) { var i = Hh.indexOf(n); return i >= 0 ? txt(r.cells[i]) : ''; }, lines = [];
+        [].slice.call(t.rows).slice(1).forEach(function (r) { if (r.cells.length !== Hh.length || !g(r, '頻率') || !g(r, '名稱')) return; lines.push([g(r, '名稱'), g(r, '劑量'), g(r, '途徑'), g(r, '頻率'), g(r, '天數') ? g(r, '天數') + '天' : ''].filter(Boolean).join(' ').slice(0, 200)); });
+        P.meds.opd = { captured: true, lines: lines, d_ago: v.d ? daysAgo(v.d) : null }; next();
+      }); };
       waitFor(function () { return newV().length ? 1 : null; }, function (ok) {
         if (!ok) { P.meds.opd = { captured: false, lines: [], reason: '沒有門診紀錄' }; return next(); }
-        trusted = trusted.concat(newV()); // 按下本病人「歷次門診」後新出現的各次門診連結
-        var visits = newV().map(function (e) { var tr = e.closest ? e.closest('tr') : null, d = tr ? rocDate(txt(tr)) : null; return { e: e, d: d }; });
-        visits.sort(function (a, b) { return (b.d ? b.d.getTime() : 0) - (a.d ? a.d.getTime() : 0); });
-        var v = visits[0], isOpd = function (t) { return !t.querySelector('table') && t.rows.length && [].slice.call(t.rows[0].cells).map(nospace).indexOf('名稱') >= 0 && [].slice.call(t.rows[0].cells).map(nospace).indexOf('頻率') >= 0; }, preT = q('table').filter(isOpd);
-        if (!press(v.e)) { P.meds.opd = { captured: false, lines: [], reason: '無法開啟最近一次門診' }; return next(); }
-        // v1.42.3 只取按下最近一次門診後「新出現」的處方表；新表不只一張則無法確認是哪一次，不讀
-        waitFor(function () { var nt = q('table').filter(function (t) { return isOpd(t) && preT.indexOf(t) < 0; }); return nt.length ? nt : null; }, function (nt) { rowsSettle(nt && nt.length === 1 ? nt[0] : null, function (t) {
-          if (!t) { P.meds.opd = { captured: false, lines: [], reason: nt && nt.length > 1 ? '畫面同時出現 ' + nt.length + ' 張門診處方表，無法確認屬最近一次，未讀取' : '找不到門診處方表' }; return next(); }
-          var Hh = [].slice.call(t.rows[0].cells).map(nospace), g = function (r, n) { var i = Hh.indexOf(n); return i >= 0 ? txt(r.cells[i]) : ''; }, lines = [];
-          [].slice.call(t.rows).slice(1).forEach(function (r) { if (r.cells.length !== Hh.length || !g(r, '頻率') || !g(r, '名稱')) return; lines.push([g(r, '名稱'), g(r, '劑量'), g(r, '途徑'), g(r, '頻率'), g(r, '天數') ? g(r, '天數') + '天' : ''].filter(Boolean).join(' ').slice(0, 200)); });
-          P.meds.opd = { captured: true, lines: lines, d_ago: v.d ? daysAgo(v.d) : null }; next();
-        }); });
+        // 各次門診清單與處方表可能分批出現：等連結數與新處方表數各自穩定（約 1 秒）
+        var lastV = -1, lastT = -1, same = 0, s0 = Date.now(), iv = setInterval(function () {
+          var nv = newV().length, nt = newT().length;
+          if (nv === lastV && nt === lastT) same++; else { same = 0; lastV = nv; lastT = nt; }
+          if (same < 5 && Date.now() - s0 < 6000) return;
+          clearInterval(iv);
+          var V = newV(); trusted = trusted.concat(V); // 按下本病人「歷次門診」後新出現的各次門診連結
+          var visits = V.map(function (e, i) { var tr = e.closest ? e.closest('tr') : null, d = tr ? rocDate(txt(tr)) : null; return { e: e, d: d, i: i }; });
+          var v = visits.slice().sort(function (a, b) { return (b.d ? b.d.getTime() : 0) - (a.d ? a.d.getTime() : 0); })[0];
+          var T = newT();
+          // v1.42.4 實測：MVAS 按「歷次門診」即預載每次門診一張處方表（多數隱藏），表序與清單序一致；按各次連結只切換顯示。
+          if (T.length && T.length === V.length) return readOpd(T[v.i], v);
+          if (T.length) { P.meds.opd = { captured: false, lines: [], reason: '門診清單 ' + V.length + ' 筆、處方表 ' + T.length + ' 張，無法一一對應，未讀取' }; return next(); }
+          // 舊結構：按下最近一次門診後才出現處方表；只取按下後新出現者，新表不只一張則不讀
+          var preT = q('table').filter(isOpd);
+          if (!press(v.e)) { P.meds.opd = { captured: false, lines: [], reason: '無法開啟最近一次門診' }; return next(); }
+          waitFor(function () { var nt = q('table').filter(function (t) { return isOpd(t) && preT.indexOf(t) < 0; }); return nt.length ? nt : null; }, function (nt) {
+            if (!nt || nt.length !== 1) { P.meds.opd = { captured: false, lines: [], reason: nt ? '畫面同時出現 ' + nt.length + ' 張門診處方表，無法確認屬最近一次，未讀取' : '找不到門診處方表' }; return next(); }
+            readOpd(nt[0], v);
+          });
+        }, 200);
       }); },
     function (next) { panel('讀取中：檢驗…'); if (!press(btn('LoadPatientLMPDataSummaryByDoc', 'Lab'))) { P.labs.reason = '找不到檢驗按鈕'; return next(); }
       waitFor(function () { return btn('LoadPatientLMPDataSummaryByDoc', LAB_RANGE) || null; }, function (rb) {
