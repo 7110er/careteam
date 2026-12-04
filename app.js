@@ -1,5 +1,5 @@
 /* CareTeam 前端（原生 JS；不拼接 HTML，所有文字以 textContent 輸出） */
-var CLIENT_VERSION_ = '1.42.4'; // v1.37.2：版本隨網頁程式碼發佈（不再依 config.js 的 clientVersion，部署時不必改 config.js）；須與後端 APP_VERSION 主次版號一致（測試 b104）
+var CLIENT_VERSION_ = '1.43.0'; // v1.37.2：版本隨網頁程式碼發佈（不再依 config.js 的 clientVersion，部署時不必改 config.js）；須與後端 APP_VERSION 主次版號一致（測試 b104）
 (function () {
   'use strict';
   var CFG = window.CARETEAM_CONFIG || {};
@@ -2528,14 +2528,16 @@ foldDone(d.ack.length >= 4, '承接（四段已確認，展開重看）',       
         h('li', { text: '病人：床號 ' + (pt.bed || '未讀到') + '｜性別 ' + (pt.sex === 'M' ? '男' : pt.sex === 'F' ? '女' : '未讀到') + '｜' + (pt.age === null || pt.age === undefined ? '年齡未讀到' : pt.age + ' 歲') + (P.ident ? '｜病歷號末四碼 ' + String(P.ident.mrn).slice(-4) : '') }),
         h('li', { text: '用藥：住院長期 ' + n(m.inpatient) + '；出院帶藥 ' + n(m.discharge) + '；最近一次門診 ' + n(m.opd) + (m.opd && m.opd.d_ago !== null && m.opd.d_ago !== undefined ? '（' + Math.round(m.opd.d_ago) + ' 天前）' : '') }),
         h('li', { text: '檢驗（一年內）：' + ((P.labs && P.labs.items) || []).length + ' 筆' + (P.labs && P.labs.captured ? '' : '（未完整讀取' + (P.labs && P.labs.reason ? '：' + P.labs.reason : '') + '）') + '；血糖值 ' + ((P.poct && P.poct.items) || []).length + ' 筆；身高體重 ' + (P.body && P.body.weight_kg ? '有' : '未讀到') }),
-        h('li', { text: '住院診斷：診斷碼 ' + ((P.dx && P.dx.codes) || []).length + ' 個' })),
+        h('li', { text: '住院診斷：診斷碼 ' + ((P.dx && P.dx.codes) || []).length + ' 個' + (pt.admit_dx ? '｜入院診斷 ' + pt.admit_dx : '') + (pt.dept ? '｜科別 ' + pt.dept : '') + (pt.los !== undefined ? '｜住院第 ' + pt.los + ' 天' : '') }),
+        h('li', { text: '生命徵象：' + (P.vitals && P.vitals.captured ? P.vitals.items.length + ' 筆' : '未讀到') + '；有效醫令 ' + (P.orders && P.orders.captured ? P.orders.items.length + ' 項' : '未讀到') })),
+      pt.taboo ? h('p', { cls: 'alert mid his-taboo', role: 'note', text: 'MVAS 病人列有「禁」標記（過敏或禁忌紀錄）。CareTeam 未擷取其內容，請在 MVAS 按「禁」查看後再做用藥建議。' }) : null,
       (P.notes || []).length ? h('details', null, h('summary', { text: '擷取說明（' + P.notes.length + '）' }), h('ul', null, P.notes.map(function (x) { return h('li', { text: x }); }))) : null,
       hisDetail(P));
   }
   /** 擷取明細（逐項與 MVAS 畫面核對用；只在本分頁顯示，不送伺服器、不儲存） */
   function hisDetail(P) {
     var m = P.meds || {}, last = {};
-    ((P.labs && P.labs.items) || []).forEach(function (x) { var d = Number(x.h_ago); if (!last[x.code] || d < last[x.code].h) last[x.code] = { v: x.value, h: d, n: (last[x.code] ? last[x.code].n : 0) + 1 }; else last[x.code].n++; });
+    ((P.labs && P.labs.items) || []).forEach(function (x) { var d = Number(x.h_ago); if (!last[x.code] || d < last[x.code].h) last[x.code] = { v: (x.cmp || '') + x.value + (x.flag ? ' ' + x.flag : ''), h: d, n: (last[x.code] ? last[x.code].n : 0) + 1 }; else last[x.code].n++; });
     var medList = function (k, t) { var x = m[k]; return h('div', null, h('h4', { text: t + (x && x.captured ? '（' + x.lines.length + '）' : '（未讀到）') }), x && x.lines.length ? h('ol', null, x.lines.map(function (l) { return h('li', { text: l }); })) : null); };
     return h('details', { cls: 'his-detail' }, h('summary', { text: '擷取明細（與 MVAS 畫面逐項核對；不儲存）' }),
       medList('inpatient', '住院長期醫令'), medList('discharge', '出院帶藥'), medList('opd', '最近一次門診處方'),
@@ -2543,13 +2545,41 @@ foldDone(d.ack.length >= 4, '承接（四段已確認，展開重看）',       
       Object.keys(last).length ? rtable(['代碼', '最近值', '距擷取', '一年內筆數'], Object.keys(last).sort().map(function (k) { return h('tr', null, [k, last[k].v, (last[k].h < 24 ? Math.round(last[k].h) + ' 小時' : Math.round(last[k].h / 24) + ' 天'), String(last[k].n)].map(function (c, i) { return h('td', { cls: i ? 'num' : '', text: c }); })); })) : h('p', { cls: 'muted', text: '無' }),
       h('p', { text: '血糖值頁：' + (((P.poct && P.poct.items) || []).map(function (x) { return x.value + '（' + Math.round(x.d_ago) + ' 天前）'; }).join('、') || '無') }),
       h('p', { text: '身高 ' + ((P.body && P.body.height_cm) || '未讀到') + ' cm；體重 ' + ((P.body && P.body.weight_kg) || '未讀到') + ' kg' }),
-      h('p', { text: '診斷碼：' + (((P.dx && P.dx.codes) || []).join('、') || '無') }));
+      h('p', { text: '診斷碼：' + (((P.dx && P.dx.codes) || []).join('、') || '無') + ((P.dx && P.dx.op_codes && P.dx.op_codes.length) ? '；手術診斷：' + P.dx.op_codes.join('、') : '') }),
+      hisVitals(P), hisOrders(P));
+  }
+  /** v1.43.0 生命徵象：每項最近值、72 小時內範圍與筆數 */
+  function hisVitals(P) {
+    var V = P.vitals; if (!V || !V.captured) return h('p', { text: '生命徵象：未讀到' + (V && V.reason ? '（' + V.reason + '）' : '') });
+    var name = { SBP: '收縮壓', DBP: '舒張壓', BT: '體溫', HR: '脈搏', RR: '呼吸', PAIN: '疼痛', SPO2: '血氧', IO_NET: 'I/O 淨值（日）', STOOL: '排便次數（日）' }, g = {};
+    V.items.forEach(function (x) { var k = x.code; (g[k] = g[k] || []).push(x); });
+    var rows = HISJ.VS_CODES.filter(function (k) { return g[k]; }).map(function (k) {
+      var a = g[k].slice().sort(function (x, y) { return x.h_ago - y.h_ago; }), r72 = a.filter(function (x) { return x.h_ago <= 72; }).map(function (x) { return x.value; });
+      return h('tr', null, [name[k], String(a[0].value), (a[0].h_ago < 24 ? Math.round(a[0].h_ago) + ' 小時前' : Math.round(a[0].h_ago / 24) + ' 天前'), r72.length ? Math.min.apply(null, r72) + '–' + Math.max.apply(null, r72) : '—', String(r72.length)].map(function (c) { return h('td', { text: c }); }));
+    });
+    return h('div', null, h('h4', { text: '生命徵象（MVAS 近 5 日）' }), rows.length ? rtable(['項目', '最近值', '距擷取', '72 小時範圍', '72 小時筆數'], rows) : h('p', { text: '無資料' }));
+  }
+  /** v1.43.0 醫令旗標：新開立（72 小時內）、PRN、STAT、磨粉、抗菌藥、化療 */
+  function hisOrders(P) {
+    var O = P.orders; if (!O || !O.captured) return h('p', { text: '醫令旗標：未讀到' });
+    var pick = function (f) { return O.items.filter(f).map(function (x) { return x.name; }); };
+    var grp = [['72 小時內新開', pick(function (x) { return x.start_d !== undefined && x.start_d <= 3; })], ['PRN', pick(function (x) { return x.prn; })], ['STAT', pick(function (x) { return x.stat; })], ['需磨粉', pick(function (x) { return x.crush; })], ['抗菌藥', pick(function (x) { return x.abx; })], ['化療', pick(function (x) { return x.chemo; })]];
+    return h('div', null, h('h4', { text: '醫令旗標（共 ' + O.items.length + ' 項有效醫令）' }), h('ul', null, grp.map(function (g) { return h('li', { text: g[0] + '：' + (g[1].length ? g[1].join('、') : '無') }); })));
   }
   function hisBind(b, out) {
     var chk = HISJ.identityCheck(S.his.pkt, b.person);
     if (!chk.ok) { clear(out).appendChild(h('div', { cls: 'alert high', role: 'alert' }, h('p', { text: '核對不符，未帶入：' }), h('ul', null, chk.reasons.map(function (r) { return h('li', { text: r }); })), h('p', { text: '請確認 MVAS 與 CareTeam 開的是同一位病人。' }))); return; }
-    S.his.pid = b.person.person_id; if (S.his.pkt.ident) S.his.pkt.ident = { mrn_tail: String(S.his.pkt.ident.mrn).slice(-4), birth_year: S.his.pkt.ident.birth_year };
-    S.b = b; location.hash = '#/prep/' + b.person.person_id;
+    // v1.43.0（D74-A01）：同一份 MVAS 資料不得改綁另一位病人；含病歷號時由後端比對雜湊，僅剩末四碼時比對末四碼
+    var bad = function (msg) { clear(out).appendChild(h('div', { cls: 'alert high', role: 'alert' }, h('p', { text: '核對不符，未帶入：' + msg }), h('p', { text: '請確認 MVAS 與 CareTeam 開的是同一位病人。' }))); };
+    if (S.his.pid && S.his.pid !== b.person.person_id) return bad('這份 MVAS 資料已帶入另一位病人，請在 MVAS 重新按書籤');
+    var go = function () {
+      S.his.pid = b.person.person_id; if (S.his.pkt.ident && S.his.pkt.ident.mrn) S.his.pkt.ident = { mrn_tail: String(S.his.pkt.ident.mrn).slice(-4), birth_year: S.his.pkt.ident.birth_year };
+      S.b = b; location.hash = '#/prep/' + b.person.person_id;
+    };
+    var id = S.his.pkt.ident;
+    if (id && id.mrn) return api('his.verifyBind', { personId: b.person.person_id, mrn: String(id.mrn) }).then(function (r) { if (!r || !r.ok) return bad('病歷號不符'); go(); }).catch(function (e) { fail(e, out); });
+    if (id && id.mrn_tail && b.person.tail && String(id.mrn_tail) !== String(b.person.tail)) return bad('病歷號末四碼不符');
+    go();
   }
   function hisPage(app) {
     app.appendChild(h('h1', { text: 'MVAS 帶入' }));

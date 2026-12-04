@@ -63,6 +63,12 @@
     var bad = ['inpatient', 'discharge', 'opd'].some(function (k) { var x = m[k]; return x && (!Array.isArray(x.lines) || x.lines.some(function (l) { return typeof l !== 'string' || l.length > 200; })); });
     if (bad) return '用藥欄格式不符';
     if (pkt.labs && !Array.isArray(pkt.labs.items)) return '檢驗欄格式不符';
+    if (pkt.labs && pkt.labs.items.some(function (x) { return x && x.cmp !== undefined && x.cmp !== '<' && x.cmp !== '>'; })) return '檢驗截斷值格式不符';
+    // v1.43.0 選填欄：生命徵象、結構化醫令、病人列附加欄
+    if (pkt.vitals && (!Array.isArray(pkt.vitals.items) || pkt.vitals.items.some(function (x) { return !x || VS_CODES.indexOf(x.code) < 0 || typeof x.value !== 'number' || !(x.h_ago >= 0); }))) return '生命徵象欄格式不符';
+    if (pkt.orders && (!Array.isArray(pkt.orders.items) || pkt.orders.items.length > 200 || pkt.orders.items.some(function (x) { return !x || typeof x.name !== 'string' || x.name.length > 120; }))) return '醫令欄格式不符';
+    if (p.los !== undefined && !(Number(p.los) >= 0 && Number(p.los) <= 9999)) return '住院天數格式不符';
+    if (p.admit_dx !== undefined && !/^[A-TV-Z]\d{2}[0-9A-Z.]{0,5}$/.test(String(p.admit_dx))) return '入院診斷碼格式不符';
     if (pkt.ident) {
       if (!/^[0-9A-Za-z]{3,16}$/.test(String(pkt.ident.mrn || ''))) return '病歷號格式不符';
       if (!/^(19|20)\d{2}$/.test(String(pkt.ident.birth_year || ''))) return '出生年格式不符';
@@ -99,6 +105,8 @@
     return { ok: !r.length, reasons: r };
   }
 
+  /** v1.43.0 生命徵象代碼（HIS規則以「VS:代碼」引用） */
+  var VS_CODES = ['SBP', 'DBP', 'BT', 'HR', 'RR', 'PAIN', 'SPO2', 'IO_NET', 'STOOL'];
   /** 依代碼取時窗內的值：[{value, d}]（d＝距擷取天數） */
   function valuesFor(pkt, code, windowDays, cfgVals) {
     var out = [];
@@ -113,18 +121,24 @@
       ((pkt.poct && pkt.poct.items) || []).forEach(function (x) { var d = Number(x.d_ago); if (d <= windowDays && !isNaN(Number(x.value))) out.push({ value: Number(x.value), d: d, code: '血糖值' }); });
       return out;
     }
+    if (code.indexOf('VS:') === 0) {
+      var vc = code.slice(3);
+      ((pkt.vitals && pkt.vitals.items) || []).forEach(function (x) { if (x.code !== vc) return; var d = Number(x.h_ago) / 24; if (isNaN(d) || d > windowDays) return; out.push({ value: Number(x.value), d: Math.round(d * 10) / 10, code: code }); });
+      return out;
+    }
     ((pkt.labs && pkt.labs.items) || []).forEach(function (x) {
       if (x.code !== code) return;
       var d = Number(x.h_ago) / 24; if (isNaN(d) || d > windowDays) return;
       var v = Number(x.value); if (isNaN(v)) return;
-      out.push({ value: v, d: Math.round(d * 10) / 10, code: code });
+      var o = { value: v, d: Math.round(d * 10) / 10, code: code }; if (x.cmp === '<' || x.cmp === '>') o.cmp = x.cmp; // v1.43.0 截斷值
+      out.push(o);
     });
     return out;
   }
   function sourceCaptured(pkt, codes) {
-    return codes.every(function (c) { return c === 'BMI' ? !!(pkt.body && pkt.body.captured) : c === 'POCT' ? !!(pkt.poct && pkt.poct.captured) : !!(pkt.labs && pkt.labs.captured); });
+    return codes.every(function (c) { return c === 'BMI' ? !!(pkt.body && pkt.body.captured) : c === 'POCT' ? !!(pkt.poct && pkt.poct.captured) : c.indexOf('VS:') === 0 ? !!(pkt.vitals && pkt.vitals.captured) : !!(pkt.labs && pkt.labs.captured); });
   }
-  function fmtBasis(x) { return x.code + ' ' + x.value + '（' + (x.d < 1 ? '1 天內' : Math.round(x.d) + ' 天前') + '）'; }
+  function fmtBasis(x) { return x.code + ' ' + (x.cmp || '') + x.value + '（' + (x.d < 1 ? '1 天內' : Math.round(x.d) + ' 天前') + '）'; }
 
   /** 單一要素換算：回傳 {value, basis} 或 {none:true, why} */
   function evalRule(pkt, rule, cfgVals) {
@@ -144,11 +158,19 @@
     if (rule.type === '上限設定') {
       var up = cfgVals ? cfgVals[rule.cfgKey] : null;
       if (up === null || up === undefined || up === '' || isNaN(Number(up))) return { none: true, why: '院內參考上限未設定（' + rule.cfgKey + '）' };
-      var over = vals.filter(function (x) { return x.value > Number(up); });
+      var U = Number(up), over = vals.filter(function (x) { return x.cmp === '<' ? false : x.value > U || (x.cmp === '>' && x.value >= U); });
+      if (!over.length && ((vals[0].cmp === '>' && vals[0].value < U) || (vals[0].cmp === '<' && vals[0].value > U))) return { none: true, why: '截斷值（' + fmtBasis(vals[0]) + '）無法判定是否高於院內上限' };
       return over.length ? { value: rule.high, basis: fmtBasis(over[0]) + '，高於院內上限 ' + up } : { value: rule.notHigh, basis: fmtBasis(vals[0]) + '，未高於院內上限 ' + up };
     }
     var pick = rule.type === '最低值' ? vals.slice().sort(function (a, b) { return a.value - b.value; })[0] : vals[0];
-    var band = rule.bands.filter(function (b) { return b.iv && inInterval(pick.value, b.iv); })[0];
+    // v1.43.0 截斷值：「<v」須整段 (-∞, v) 落在同一區間、「>v」須整段 (v, ∞) 落在同一區間，否則不換算
+    var band = rule.bands.filter(function (b) {
+      if (!b.iv) return false;
+      if (pick.cmp === '<') return b.iv.lo === null && b.iv.hi !== null && pick.value <= b.iv.hi;
+      if (pick.cmp === '>') return b.iv.hi === null && b.iv.lo !== null && pick.value >= b.iv.lo;
+      return inInterval(pick.value, b.iv);
+    })[0];
+    if (!band && pick.cmp) return { none: true, why: '截斷值（' + fmtBasis(pick) + '）跨越區間，無法判定' };
     if (!band) return { none: true, why: rule.type === '最低值' ? '未達建議條件' : '數值不在任何區間' };
     return { value: band.value, basis: fmtBasis(pick) };
   }
@@ -196,7 +218,7 @@
     return JSON.parse(txt);
   }
 
-  var API = { SCHEMA: SCHEMA, MSG: MSG, TARGET: TARGET, phiScan: phiScan, parseInterval: parseInterval, inInterval: inInterval, parseRule: parseRule, validate: validate, digestInput: digestInput, fresh: fresh, identityCheck: identityCheck, evalRule: evalRule, suggest: suggest, suggestDiseases: suggestDiseases, decodeCode: decodeCode };
+  var API = { VS_CODES: VS_CODES, SCHEMA: SCHEMA, MSG: MSG, TARGET: TARGET, phiScan: phiScan, parseInterval: parseInterval, inInterval: inInterval, parseRule: parseRule, validate: validate, digestInput: digestInput, fresh: fresh, identityCheck: identityCheck, evalRule: evalRule, suggest: suggest, suggestDiseases: suggestDiseases, decodeCode: decodeCode };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
   else root.CareTeamHIS = API;
 })(typeof window !== 'undefined' ? window : this);

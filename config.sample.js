@@ -3,5 +3,5 @@ window.CARETEAM_CONFIG = {
   apiUrl: 'https://script.google.com/macros/s/（你的部署ID）/exec',
   googleClientId: '（你的用戶端ID）.apps.googleusercontent.com',
   hospitalName: '（醫院名稱）',
-  clientVersion: '1.6.4'
+  clientVersion: '1.43.0'
 };

@@ -6,7 +6,7 @@
 (function () {
   var ORIGIN = '__CT_ORIGIN__', URL_ = '__CT_URL__', WITH_ID = __CT_WITH_ID__, VER = '__CT_VER__';
   var ALLOW = ['LoadPatientOrderListData', 'LoadPatientLMPDataSummaryByDoc', 'LoadPatientVitalSigns', 'LoadPatientDiagnosisData', 'LoadPatientSOAPHistory', 'DisplayPatientSOAP', 'LoadPatientBloodSugar'];
-  var LAB_GROUPS = ['生化', '血脂', '腎臟'], LAB_RANGE = '一年', WAIT_MS = 7000;
+  var LAB_GROUPS = ['生化', '血液', '血脂', '腎臟'] /* v1.43.0 加血液組（PT／INR／APTT／HGB／PLT） */, LAB_RANGE = '一年', WAIT_MS = 7000;
   var now = new Date();
   // 先開窗（按書籤當下，避免被彈出視窗封鎖）；同名分頁存在時沿用
   var win = null; try { win = window.open(URL_, 'careteam_main'); } catch (e) { win = null; }
@@ -63,6 +63,12 @@
     if (WITH_ID) q('td').forEach(function (e) { if (e.children.length > 1) return; var t = txt(e); if (t.length > 30) return; var r = /^病歷號\s*[:：]?\s*([0-9A-Za-z]{3,16})$/.exec(t); if (r && mrn.indexOf(r[1]) < 0) mrn.push(r[1]); });
     if (WITH_ID) { var m1 = one(mrn, '病歷號'), y1 = one(by, '出生年'); if (m1 && y1) ident = { mrn: m1, birth_year: y1 }; else stat.notes.push('未讀到唯一的病歷號與出生年，改用「先開啟病人」方式'); }
     if (amb.length) stat.notes.push('多於一個值而留空：' + amb.join('、'));
+    // v1.43.0 科別、住院天數、入院診斷碼、「禁」鈕是否存在（不讀姓名、身分證、醫師姓名）
+    q('td').forEach(function (e) { if (e.children.length > 2) return; var t = txt(e), m; if (t.length > 40) return;
+      if (!out.dept && (m = /^科別\s*[:：]?\s*([\u4e00-\u9fff、A-Za-z]{2,20})$/.exec(t))) out.dept = m[1];
+      if (out.los === undefined && (m = /^住院天數\s*[:：]?\s*(\d{1,4})$/.exec(t))) out.los = +m[1]; });
+    var ad = /入院診斷\s*[:：]\s*([A-TV-Z]\d{2}[0-9A-Z.]{0,5})/.exec(txt(document.body).slice(0, 6000)); if (ad) out.admit_dx = ad[1];
+    out.taboo = !!btn('LoadPatientTabooData');
     return { patient: out, ident: ident };
   }
 
@@ -94,6 +100,54 @@
     return lines;
   }
 
+  /** v1.43.0 醫令結構化：起日距今、PRN／STAT（依頻率碼）、磨／抗／化旗標、狀態；排除已過迄日者 */
+  function orderItems() {
+    var T = orderTable(); if (!T) return null;
+    var c = function (r, n) { var i = T.H.indexOf(n); return i >= 0 ? txt(r.cells[i]) : ''; }, out = [], F = [['磨', 'crush'], ['抗', 'abx'], ['化', 'chemo']];
+    T.D.forEach(function (r) {
+      var name = c(r, '醫令'); if (!name) return;
+      var end = rocDate(c(r, '迄日時')); if (end && end < now) return;
+      var fq = c(r, '頻率'), st = rocDate(c(r, '起日時')), it = { name: name.slice(0, 120), dose: (c(r, '劑量') + ' ' + c(r, '單位')).trim().slice(0, 40), route: c(r, '途徑').slice(0, 20), freq: fq.slice(0, 30), kind: c(r, '類別').slice(0, 4) };
+      if (st) it.start_d = daysAgo(st);
+      if (/PRN/i.test(fq)) it.prn = true;
+      if (/STAT/i.test(fq)) it.stat = true;
+      F.forEach(function (f) { if (c(r, f[0])) it[f[1]] = true; });
+      var s2 = c(r, '狀態'); if (s2) it.status = s2.slice(0, 8);
+      out.push(it);
+    });
+    return out.slice(0, 200);
+  }
+
+  /* ---------- 生命徵象（v1.43.0：住院日期列定日期；每格每行「HH:MM  值」） ---------- */
+  var VS_ROWS = [[/^血壓/, 'BP'], [/^體溫/, 'BT'], [/^脈搏/, 'HR'], [/^呼吸/, 'RR'], [/^疼痛/, 'PAIN'], [/^血氧/, 'SPO2'], [/^\(淨值\)/, 'IO_NET'], [/^排便/, 'STOOL']];
+  var VS_OK = { SBP: [40, 300], DBP: [20, 200], BT: [30, 45], HR: [20, 250], RR: [4, 80], PAIN: [0, 10], SPO2: [50, 100], IO_NET: [-20000, 20000], STOOL: [0, 30] };
+  function cellLines(c) { return String(c.innerText || c.textContent || '').split(/[\n\r]+/).map(function (x) { return x.replace(/\s+/g, ' ').replace(/^\s+|\s+$/g, ''); }).filter(Boolean); }
+  function readVitals() {
+    var V = { captured: false, items: [] }, lab = q('td.td_TPR_T');
+    var dr = lab.filter(function (e) { return /^住院日期/.test(nospace(e)); });
+    if (dr.length !== 1) { V.reason = '找不到住院日期列'; return V; }
+    var days = [].slice.call(dr[0].parentNode.cells).slice(1).map(function (c) { return rocDate(txt(c)); });
+    var add = function (code, v, ha) { var r = VS_OK[code]; if (r && v >= r[0] && v <= r[1] && ha >= 0 && ha <= 24 * 7) V.items.push({ code: code, value: v, h_ago: ha }); };
+    VS_ROWS.forEach(function (def) {
+      var r = lab.filter(function (e) { return def[0].test(nospace(e)); }); if (r.length !== 1) return;
+      var cs = [].slice.call(r[0].parentNode.cells).slice(1);
+      if (cs.length !== days.length) { stat.notes.push('生命徵象欄數不符，略過：' + def[1]); return; }
+      cs.forEach(function (c, i) {
+        var day = days[i]; if (!day) return;
+        if (def[1] === 'IO_NET' || def[1] === 'STOOL') { var m0 = /^(-?\d{1,5})/.exec(nospace(c)); if (m0) add(def[1], +m0[1], Math.round((now - day) / 3.6e5) / 10); return; }
+        cellLines(c).forEach(function (ln) {
+          var m = /^(\d{1,2}):(\d{2})\s+(.+)$/.exec(ln); if (!m) return;
+          var t = new Date(day.getTime()); t.setHours(+m[1], +m[2], 0, 0); if (t > new Date(now.getTime() + 3e5)) return;
+          var ha = Math.round((now - t) / 3.6e5) / 10, v = m[3], x;
+          if (def[1] === 'BP') { x = /^(\d{2,3})\s*\/\s*(\d{2,3})/.exec(v); if (x) { add('SBP', +x[1], ha); add('DBP', +x[2], ha); } return; }
+          if (def[1] === 'SPO2') { x = /SPO2\s*:\s*(\d{2,3})/i.exec(v); if (x) add('SPO2', +x[1], ha); return; }
+          x = /^(\d{1,3}(?:\.\d+)?)\b/.exec(v); if (x) add(def[1], +x[1], ha);
+        });
+      });
+    });
+    V.captured = true; return V;
+  }
+
   /* ---------- 檢驗（時間範圍「一年」後讀指定組別） ---------- */
   function labTables() { return q('table').filter(function (t) { return t.rows.length >= 3 && t.rows[1] && t.rows[1].cells.length && nospace(t.rows[1].cells[0]) === '簽收日'; }); }
   function parseLabs(t, acc) {
@@ -103,12 +157,13 @@
       var cells = t.rows[r].cells; if (cells.length !== h.length) continue;
       var tm = rocStamp(nospace(cells[0])); if (!tm || tm > new Date(now.getTime() + 3e5)) continue;
       var ha = Math.round((now - tm) / 3.6e5) / 10;
-      for (var j = 1; j < cells.length; j++) { var code = codes[j - 1], v = txt(cells[j]); if (code && /^-?\d+(\.\d+)?$/.test(v)) acc.push({ code: code, value: v, h_ago: ha }); }
+      for (var j = 1; j < cells.length; j++) { var code = codes[j - 1], v = txt(cells[j]), mm = /^(?:([A-Za-z]{1,2})\s+)?([<>])?\s*(-?\d+(?:\.\d+)?)$/.exec(v); // v1.43.0 截斷值「<5」「>90」與旗標「H 5.6」
+        if (code && mm) { var it = { code: code, value: mm[3], h_ago: ha }; if (mm[2]) it.cmp = mm[2]; if (mm[1]) it.flag = mm[1].toUpperCase(); acc.push(it); } }
     }
   }
 
   /* ---------- 流程 ---------- */
-  var P = { schema: 'careteam_his_v1', target_system: 'careteam', source: 'MVAS', extractor_version: VER, captured_at: now.toISOString(), patient: null, meds: {}, labs: { captured: false, items: [], groups: {} }, poct: { captured: false, items: [] }, body: { captured: false }, dx: { captured: false, codes: [], names: [] }, notes: [] };
+  var P = { schema: 'careteam_his_v1', target_system: 'careteam', source: 'MVAS', extractor_version: VER, captured_at: now.toISOString(), patient: null, meds: {}, labs: { captured: false, items: [], groups: {} }, poct: { captured: false, items: [] }, body: { captured: false }, dx: { captured: false, codes: [], names: [] }, vitals: { captured: false, items: [] }, orders: { captured: false, items: [] }, notes: [] };
   if (!base || !q('.td_Patient_value').length) { panel('請先在 MVAS 開啟病人頁（看得到「住院醫囑」按鈕）再按書籤。'); return; }
   var H = header(); P.patient = H.patient; if (H.ident) P.ident = H.ident;
   panel('讀取中：醫令…');
@@ -137,7 +192,7 @@
     waitFor(function () { var T = orderTable(); return T && T.t !== prevT ? T : null; }, function (T0) { settle(T0, function (T) { cb(T, T ? '' : (MULTI ? '頁面有 ' + MULTI + ' 個醫令表，無法確認屬本病人，已停止' : '「' + label + '」載入逾時或畫面未更新')); }); });
   }
   var steps = [
-    function (next) { orderAfter('住院醫囑', function (T, why) { var l = T ? orderLines(true) : null; P.meds.inpatient = l ? { captured: true, lines: l } : { captured: false, lines: [], reason: why || '找不到醫令表' }; next(); }); },
+    function (next) { orderAfter('住院醫囑', function (T, why) { var l = T ? orderLines(true) : null; P.meds.inpatient = l ? { captured: true, lines: l } : { captured: false, lines: [], reason: why || '找不到醫令表' }; var oi = T ? orderItems() : null; P.orders = oi ? { captured: true, items: oi } : { captured: false, items: [], reason: why || '找不到醫令表' }; next(); }); },
     function (next) { orderAfter('出院帶藥', function (T, why) { var l = T ? orderLines(false) : null; P.meds.discharge = l ? { captured: true, lines: l } : { captured: false, lines: [], reason: why || '找不到醫令表' }; next(); }); },
     function (next) { panel('讀取中：門診處方…');
       var isOpd = function (t) { return !t.querySelector('table') && t.rows.length && [].slice.call(t.rows[0].cells).map(nospace).indexOf('名稱') >= 0 && [].slice.call(t.rows[0].cells).map(nospace).indexOf('頻率') >= 0; };
@@ -182,7 +237,7 @@
         var gi = 0, acc = [];
         waitFor(function () { return labTables().filter(function (t) { return pre.indexOf(t) < 0; })[0] || null; }, function () { grp(); });
         function grp() {
-          if (gi >= LAB_GROUPS.length) { var k = {}; P.labs.items = acc.filter(function (x) { var key = x.code + '|' + x.value + '|' + x.h_ago; if (k[key]) return false; k[key] = 1; return true; }); P.labs.captured = LAB_GROUPS.every(function (g) { return P.labs.groups[g]; }); return next(); }
+          if (gi >= LAB_GROUPS.length) { var k = {}; P.labs.items = acc.filter(function (x) { var key = x.code + '|' + (x.cmp || '') + x.value + '|' + x.h_ago; if (k[key]) return false; k[key] = 1; return true; }); P.labs.captured = LAB_GROUPS.every(function (g) { return P.labs.groups[g]; }); return next(); }
           var g = LAB_GROUPS[gi++], b = btn('LoadPatientLMPDataSummaryByDoc', g), seen = labTables();
           if (!b || !press(b)) { P.labs.groups[g] = false; return grp(); }
           waitFor(function () { return labTables().filter(function (t) { return seen.indexOf(t) < 0; })[0] || null; }, function (t) {
@@ -202,7 +257,8 @@
       waitFor(function () { return q('td.td_TPR_T').length ? 1 : null; }, function (ok) {
         if (ok) { var row = function (re) { var r = q('td.td_TPR_T').filter(function (e) { return re.test(nospace(e)); }); if (r.length !== 1) return null; var cs = [].slice.call(r[0].parentNode.cells).slice(1), out = null; cs.forEach(function (c, i) { var t = txt(c).replace(/\d{1,2}:\d{2}/g, ' '), m = /(\d{2,3}(?:\.\d+)?)\s*$/.exec(t); if (m) out = { v: +m[1], d: cs.length - 1 - i }; }); return out; };
           var h = row(/^身高/), w = row(/^體重/);
-          if (h && w && h.v >= 40 && h.v <= 250 && w.v >= 2 && w.v <= 300) P.body = { captured: true, height_cm: h.v, weight_kg: w.v, d_ago: w.d }; else P.body = { captured: true }; }
+          if (h && w && h.v >= 40 && h.v <= 250 && w.v >= 2 && w.v <= 300) P.body = { captured: true, height_cm: h.v, weight_kg: w.v, d_ago: w.d }; else P.body = { captured: true };
+          try { P.vitals = readVitals(); } catch (e) { P.vitals = { captured: false, items: [], reason: '生命徵象解析失敗' }; } }
         next();
       }); },
     function (next) { panel('讀取中：住院診斷…'); if (!press(btn('LoadPatientDiagnosisData'))) return next();
@@ -211,6 +267,9 @@
         q('td').forEach(function (c) { var t = nospace(c); if (!/^[A-TV-Z]\d{2}(\.?[0-9A-Z]{1,4})?$/.test(t)) return; codes.push(t);
           var tr = c.parentNode; [].slice.call(tr.cells).forEach(function (x) { var s = txt(x); if (x !== c && /[一-鿿]/.test(s) && s.length <= 40 && !/\d{5,}/.test(s)) names.push(s); }); });
         P.dx = { captured: true, codes: codes.filter(function (x, i) { return codes.indexOf(x) === i; }).slice(0, 30), names: names.filter(function (x, i) { return names.indexOf(x) === i; }).slice(0, 30) };
+        // v1.43.0 手術診斷段（表格首格為「手術診斷」）另列，供術後路徑使用
+        var op = []; q('table').forEach(function (t) { if (!t.rows.length || nospace(t.rows[0].cells[0]) !== '手術診斷') return; q('td', t).forEach(function (c) { var x = nospace(c); if ((/^[A-TV-Z]\d{2}(\.?[0-9A-Z]{1,4})?$/.test(x) || /^[0-9A-HJ-NP-Z]{7}$/.test(x)) && /\d/.test(x) && op.indexOf(x) < 0) op.push(x); }); });
+        if (op.length) P.dx.op_codes = op.slice(0, 20);
         next();
       }); }
   ];
@@ -285,7 +344,7 @@
       P = JSON.parse(frozen); P.integrity = { sha256: h }; // JSON.parse 不受 toJSON 影響；之後送出的是凍結副本
       var code = 'CARETEAM1:' + btoa(unescape(encodeURIComponent(sj(P))));
       var m = P.meds, n = function (x) { return x && x.captured ? x.lines.length : '未讀到'; };
-      panel('已讀取：長期醫令 ' + n(m.inpatient) + '、出院帶藥 ' + n(m.discharge) + '、最近門診 ' + n(m.opd) + '、檢驗 ' + P.labs.items.length + ' 筆、診斷碼 ' + P.dx.codes.length + ' 個' +
+      panel('已讀取：長期醫令 ' + n(m.inpatient) + '、出院帶藥 ' + n(m.discharge) + '、最近門診 ' + n(m.opd) + '、檢驗 ' + P.labs.items.length + ' 筆、生命徵象 ' + (P.vitals && P.vitals.captured ? P.vitals.items.length + ' 筆' : '未讀到') + '、診斷碼 ' + P.dx.codes.length + ' 個' +
         (P.notes.length ? '<br><small>' + P.notes.map(esc).join('；') + '</small>' : '') +
         '<div id="ct-cap-st" style="margin-top:6px">正在送到 CareTeam 分頁…</div><details style="margin-top:6px"><summary>改用交換碼</summary><textarea id="ct-cap-code" rows="3" style="width:100%" readonly>' + code + '</textarea><button type="button" id="ct-cap-copy" style="min-height:44px">複製交換碼</button></details>');
       document.getElementById('ct-cap-copy').onclick = function () { var t = document.getElementById('ct-cap-code'); t.select(); try { document.execCommand('copy'); this.textContent = '已複製'; } catch (e) { this.textContent = '請手動複製'; } };
