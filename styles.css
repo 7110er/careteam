@@ -585,3 +585,63 @@ body.pview .nav, body.pview .who { display: none; }
 /* v1.44.0 GL-B3 簽核頁 */
 .sign-filter{gap:.5rem;flex-wrap:wrap;margin:.5rem 0}
 tr.sign-dev td{background:#fff8e1}
+/* ================= v1.45.0 介面重構（body.v2）================= */
+/* V-01 設計代碼：字級 4 階（14／16／20／28）、間距 4／8／16／24／40、圓角 8；語意色：危急紅、注意橘、完成綠 */
+body.v2 { --t-xs: 14px; --t-sm: 14px; --t-md: 16px; --t-lg: 20px; --t-xl: 28px; --t-xxl: 28px; --s3: 12px; --s6: 24px; --s7: 40px; --r-sm: 8px; --r-md: 8px; }
+body.v2 h2 { margin: var(--s5) 0 var(--s3); }
+/* A-01：可點目標 ≥24×24，床邊操作 ≥44 */
+body.v2 a, body.v2 summary, body.v2 button, body.v2 input[type=checkbox], body.v2 input[type=radio] { min-height: 24px; min-width: 24px; }
+body.v2 #app .btn, body.v2 #bar .btn, body.v2 .seg button { min-height: 44px; }
+body.v2 summary { padding: 6px 0; cursor: pointer; }
+/* N-01 導覽 */
+.nav-more-wrap { position: relative; display: inline-flex; }
+.nav-more2 { border: 0; background: none; color: var(--ink-2); font: inherit; font-size: var(--t-sm); padding: var(--s2) var(--s3); min-height: 44px; border-radius: var(--r-sm); cursor: pointer; }
+.nav-more2[aria-current="page"], .nav-more2[aria-expanded="true"] { background: var(--teal-soft); color: var(--teal-2); font-weight: 700; }
+.nav-menu { position: absolute; right: 0; top: 100%; z-index: 40; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md); box-shadow: 0 6px 20px rgba(0,0,0,.12); padding: var(--s2); display: flex; flex-direction: column; min-width: 160px; }
+.nav-menu[hidden] { display: none; }
+.nav-menu a { padding: var(--s2) var(--s3); min-height: 44px; display: flex; align-items: center; text-decoration: none; color: var(--ink); border-radius: var(--r-sm); }
+.nav-menu a:hover { background: var(--teal-soft); }
+body.v2 .nav { overflow: visible; }
+.today-tabs { display: flex; gap: var(--s1); border-bottom: 1px solid var(--line); margin: 0 0 var(--s4); overflow-x: auto; }
+.today-tabs a { padding: var(--s2) var(--s4); min-height: 44px; display: inline-flex; align-items: center; text-decoration: none; color: var(--ink-2); border-bottom: 3px solid transparent; white-space: nowrap; }
+.today-tabs a[aria-current="page"] { color: var(--teal-2); border-bottom-color: var(--teal); font-weight: 700; }
+@media (max-width: 700px) {
+  body.v2 .nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 35; margin: 0; background: var(--surface); border-top: 1px solid var(--line); display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; padding: 0 0 env(safe-area-inset-bottom); }
+  body.v2 .nav a, body.v2 .nav-more2 { justify-content: center; width: 100%; min-height: 56px; border-radius: 0; }
+  body.v2 .nav-more-wrap { width: 100%; }
+  body.v2 .nav-menu { top: auto; bottom: 100%; right: 4px; }
+  body.v2 .actionbar { bottom: 57px; }
+  body.v2 main { padding-bottom: 140px; }
+  body.v2 .top-in { flex-wrap: wrap; }
+}
+/* T-01 找病人 */
+.quick-open h2 { margin-top: 0; }
+.quick-row { align-items: flex-end; flex-wrap: wrap; }
+.quick-row .field { margin: 0; }
+.paste-many > summary { font-weight: 700; }
+.inbox-top { margin-bottom: var(--s4); }
+.dz-group + .dz-group { margin-top: var(--s2); }
+/* P-01 三步流程 */
+.flow-steps { position: sticky; top: 57px; z-index: 15; display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--s1); background: var(--paper); padding: var(--s2) 0; margin: var(--s3) 0; }
+.flow-step-btn { min-height: 44px; border: 1px solid var(--line); background: var(--surface); border-radius: var(--r-sm); font: inherit; font-size: var(--t-sm); color: var(--ink-2); cursor: pointer; }
+.flow-step-btn.done { background: var(--teal-soft); color: var(--teal-2); border-color: var(--l1); font-weight: 700; }
+.flow-step { scroll-margin-top: 120px; border-top: 2px solid var(--ink); padding-top: var(--s2); margin-top: var(--s5); }
+.flow-step > h2 { margin-top: var(--s2); }
+.flow-step .locked { pointer-events: none; filter: grayscale(1); }
+.phead-tools { display: flex; gap: var(--s2); flex-wrap: wrap; }
+.talk-with { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin: var(--s3) 0; }
+.talk-with > details { flex-basis: 100%; }
+.others-today { margin: var(--s2) 0; }
+.assess-must > .field:first-child { margin-top: 0; }
+.assess-cond > summary, .assess-known > summary, .assess-track > summary, .add-more > summary, .not-done > summary { color: var(--ink-2); }
+.focus .card-more { margin-top: var(--s2); border-top: 1px dashed var(--line); }
+.focus .card-more > summary { color: var(--ink-3); font-size: var(--t-sm); }
+.today-done { display: inline-block; margin: var(--s1) 0; }
+.deliver-preview .deliver-row { display: flex; gap: var(--s2); align-items: flex-start; min-height: 44px; }
+.pdrawer { margin-top: var(--s6); border-top: 1px solid var(--line-strong); padding-top: var(--s3); }
+.pdrawer > .panel, .pdrawer > details { margin-bottom: var(--s3); }
+@media (max-width: 700px) { .flow-steps { top: 0; } .flow-step-btn { font-size: 14px; padding: 0 4px; } }
+@media print { .flow-steps, .pdrawer, .phead-tools, .today-tabs { display: none !important; } }
+body.v2 .focus .seg.tb { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+body.v2 .focus .seg.tb button { padding: 0 4px; font-size: 14px; white-space: nowrap; }
+body.v2 .focus { margin-bottom: var(--s3); }
