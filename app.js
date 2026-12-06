@@ -1,5 +1,5 @@
 /* CareTeam 前端（原生 JS；不拼接 HTML，所有文字以 textContent 輸出） */
-var CLIENT_VERSION_ = '1.43.1'; // v1.37.2：版本隨網頁程式碼發佈（不再依 config.js 的 clientVersion，部署時不必改 config.js）；須與後端 APP_VERSION 主次版號一致（測試 b104）
+var CLIENT_VERSION_ = '1.44.0'; // v1.37.2：版本隨網頁程式碼發佈（不再依 config.js 的 clientVersion，部署時不必改 config.js）；須與後端 APP_VERSION 主次版號一致（測試 b104）
 (function () {
   'use strict';
   var CFG = window.CARETEAM_CONFIG || {};
@@ -2406,7 +2406,7 @@ foldDone(d.ack.length >= 4, '承接（四段已確認，展開重看）',       
     app.appendChild(h('h1', { text: '簽核確認' }));
     app.appendChild(h('p', { cls: 'lede', text: '逐頁看過內容後再確認；系統只接受您在這一頁實際看過的列。極高風險與需要兩人確認的列，要一列一列確認。內容若在匯入後被改過，該列自動失效。' }));
     var box = h('div'); app.appendChild(box);
-    var pageOf = {};
+    var pageOf = {}, filterOf = {};
     var tok = routeToken();
     function recLine(rc) {
       if (!rc) return null;
@@ -2417,7 +2417,7 @@ foldDone(d.ack.length >= 4, '承接（四段已確認，展開重看）',       
       return h('p', { cls: rc.balanced === false ? 'err' : 'hint', text: txt });
     }
     function load(batchId) {
-      api('sign.pending', batchId ? { batchId: batchId, page: pageOf[batchId] || 1 } : {}).then(function (d) {
+      api('sign.pending', batchId ? { batchId: batchId, page: pageOf[batchId] || 1, filter: filterOf[batchId] || {} } : {}).then(function (d) {
         if (!routeAlive(tok)) return;
         clear(box);
         if (!d.batches.length) { box.appendChild(h('p', { cls: 'hint', text: '目前沒有待確認的簽核。' })); return; }
@@ -2428,6 +2428,16 @@ foldDone(d.ack.length >= 4, '承接（四段已確認，展開重看）',       
           sec.appendChild(h('p', { cls: 'hint', text: '風險：' + risk + (b.need2 ? '。其中 ' + b.need2 + ' 列需要兩位不同同仁確認（已有一人確認 ' + b.waiting2 + ' 列）。' : '。') }));
           var rl = recLine(b.reconcile); if (rl) sec.appendChild(rl);
           if (!b.mine) { box.appendChild(sec); return; }
+          // v1.44.0 GL-B3：依表格、風險、施工差異篩選；最新批次排最前
+          var fo = filterOf[b.batch_id] = filterOf[b.batch_id] || {};
+          var TN = { Dict_Item: '衛教項目', Dict_Variant: '衛教講法', Dict_Claim: '臨床主張', Dict_RoleCard: '職類工作卡' };
+          var selT = h('select', { 'aria-label': '表格', on: { change: function (e) { fo.table = e.target.value; pageOf[b.batch_id] = 1; load(b.batch_id); } } },
+            [h('option', { value: '', text: '全部表格' })].concat(Object.keys(b.by_table || {}).map(function (t) { return h('option', { value: t, text: (TN[t] || t) + '（' + b.by_table[t] + '）', selected: fo.table === t }); })));
+          var selR = h('select', { 'aria-label': '風險', on: { change: function (e) { fo.risk = e.target.value; pageOf[b.batch_id] = 1; load(b.batch_id); } } },
+            [h('option', { value: '', text: '全部風險' })].concat(Object.keys(b.by_risk || {}).map(function (k) { return h('option', { value: k, text: k + '（' + b.by_risk[k] + '）', selected: fo.risk === k }); })));
+          var chkD = h('input', { type: 'checkbox', checked: !!fo.dev, on: { change: function (e) { fo.dev = e.target.checked; pageOf[b.batch_id] = 1; load(b.batch_id); } } });
+          sec.appendChild(h('div', { cls: 'inline sign-filter' }, selT, selR, h('label', null, chkD, ' 只看施工差異列（' + (b.dev || 0) + '）'),
+            h('span', { cls: 'muted', text: '符合條件 ' + (b.filtered !== undefined ? b.filtered : b.mine) + ' 列' })));
           var nav = h('div', { cls: 'inline' },
             h('button', { cls: 'btn quiet', type: 'button', text: '上一頁', disabled: b.page <= 1, on: { click: function () { pageOf[b.batch_id] = b.page - 1; load(b.batch_id); } } }),
             h('span', { cls: 'muted', text: '第 ' + b.page + '／' + b.pages + ' 頁（每頁 ' + d.page_size + ' 列，極高與高風險排在前面）' }),
@@ -2444,7 +2454,7 @@ foldDone(d.ack.length >= 4, '承接（四段已確認，展開重看）',       
           sec.appendChild(stackTable(h('table', { cls: 't' }, h('tr', null, ['鍵', '裁決', '風險', '職類', '內容', ''].map(function (x) { return h('th', { text: x }); })),
             b.rows.map(function (r) {
               var act = r.solo ? h('button', { cls: 'btn quiet', type: 'button', text: '確認這一列', on: { click: function (e) { confirm([r.row_id], soloTok[r.row_id], e.target); } } }) : h('span', { cls: 'muted', text: '隨本頁確認' });
-              return h('tr', null, h('td', { text: r.key }), h('td', { text: r.verdict }), h('td', { text: (r.risk || '—') + (r.need2 ? '（兩人確認）' : '') }), h('td', { text: r.roles || '—' }), h('td', null, h('pre', { cls: 'sign-pre', text: r.preview })), h('td', null, r.first ? h('div', { cls: 'muted', text: r.first }) : null, act));
+              return h('tr', { cls: r.dev ? 'sign-dev' : null }, h('td', { text: r.key }), h('td', { text: r.verdict }), h('td', { text: (r.risk || '—') + (r.need2 ? '（兩人確認）' : '') }), h('td', { text: r.roles || '—' }), h('td', null, r.dev ? h('p', { cls: 'alert mid', role: 'note', text: '施工方偏離團隊修正文字：' + r.reason }) : null, h('pre', { cls: 'sign-pre', text: r.preview })), h('td', null, r.first ? h('div', { cls: 'muted', text: r.first }) : null, act));
             }))));
           if (b.view.bulk_ids.length) {
             var btn = h('button', { cls: 'btn', type: 'button', text: '我已看過本頁，確認其餘 ' + b.view.bulk_ids.length + ' 列', on: { click: function () { confirm(b.view.bulk_ids, b.view.bulk_token, btn); } } });

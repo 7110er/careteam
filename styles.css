@@ -581,3 +581,7 @@ body.pview .nav, body.pview .who { display: none; }
 .pilot-review { border-left: 4px solid var(--amber); }
 .pilot-review .pilot-row { display: flex; gap: 8px; align-items: flex-start; padding: 6px 0; border-bottom: 1px solid var(--line, #e5e7eb); }
 .pilot-review .pilot-row input { margin-top: 4px; }
+
+/* v1.44.0 GL-B3 簽核頁 */
+.sign-filter{gap:.5rem;flex-wrap:wrap;margin:.5rem 0}
+tr.sign-dev td{background:#fff8e1}
