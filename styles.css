@@ -645,3 +645,5 @@ body.v2 .nav { overflow: visible; }
 body.v2 .focus .seg.tb { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
 body.v2 .focus .seg.tb button { padding: 0 4px; font-size: 14px; white-space: nowrap; }
 body.v2 .focus { margin-bottom: var(--s3); }
+article.focus.flash { outline: 3px solid var(--warn, #b26a00); outline-offset: 2px; }
+.med-boundary strong { margin-right: .25em; }

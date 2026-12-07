@@ -1,5 +1,5 @@
 /* CareTeam 前端（原生 JS；不拼接 HTML，所有文字以 textContent 輸出） */
-var CLIENT_VERSION_ = '1.45.0'; // v1.37.2：版本隨網頁程式碼發佈（不再依 config.js 的 clientVersion，部署時不必改 config.js）；須與後端 APP_VERSION 主次版號一致（測試 b104）
+var CLIENT_VERSION_ = '1.46.0'; // v1.37.2：版本隨網頁程式碼發佈（不再依 config.js 的 clientVersion，部署時不必改 config.js）；須與後端 APP_VERSION 主次版號一致（測試 b104）
 (function () {
   'use strict';
   var CFG = window.CARETEAM_CONFIG || {};
@@ -426,7 +426,7 @@ var CLIENT_VERSION_ = '1.45.0'; // v1.37.2：版本隨網頁程式碼發佈（�
       // 性別必選，不給預設（V15）
       if (!v.sex) { clear(err).appendChild(h('p', { cls: 'err', role: 'alert', text: '請選性別' })); return; }
       api('createPatient', { mrn: mrn.value, birthYear: by.value, sex: v.sex, title: title.value, setting: v.setting, ward: v.ward, dept: v.dept, learners: v.learner ? [{ type: v.learner, literacy: v.literacy, giver: true }] : [], literacy: v.literacy, diseases: v.diseases.map(function (d) { return { id: d, status: conf ? '已確認' : '自述未確認' }; }), medText: S.me.caps.indexOf('med_list') >= 0 ? med.value : '' })
-        .then(function (b) { S.b = b; S.draft = null; if (preset.onCreated) return preset.onCreated(b); location.hash = '#/p/' + b.person.person_id; }).catch(function (e) { fail(e, err); });
+        .then(function (b) { S.b = b; S.draft = null; if (b.med_import && (b.med_import.unparsed.length || b.med_import.over.length)) { S.medDraft = { pid: b.person.person_id, text: b.med_import.unparsed.concat(b.med_import.over).join('\n'), result: null }; toast('藥單：辨識 ' + b.med_import.parsed + ' 個成分；' + (b.med_import.unparsed.length + b.med_import.over.length) + ' 行未對照，已放回用藥核對框'); } if (preset.onCreated) return preset.onCreated(b); location.hash = '#/p/' + b.person.person_id; }).catch(function (e) { fail(e, err); });
     } } }));
     f.appendChild(err);
     if (preset.mrn) { mrn.value = preset.mrn; by.value = preset.by || ''; f.appendChild(h('p', { cls: 'hint', text: '病歷號、出生年與性別由 MVAS 帶入，請核對。' })); }
@@ -533,21 +533,37 @@ var CLIENT_VERSION_ = '1.45.0'; // v1.37.2：版本隨網頁程式碼發佈（�
       });
       w.appendChild(h('details', null, h('summary', { text: '現行用藥與用途（' + b.meds.length + '）' }), ml));
     }
+    // v1.46.0 W35：貼上內容與比對結果存在草稿（重繪不清空）
+    var MD = S.medDraft = (S.medDraft && S.medDraft.pid === b.person.person_id) ? S.medDraft : { pid: b.person.person_id, text: '', result: null };
+    ta.value = MD.text; ta.addEventListener('input', function () { MD.text = ta.value; });
     w.appendChild(ta);
     var cmp;
     w.appendChild(cmp = h('button', { cls: 'btn ghost', type: 'button', text: '比對變更', on: { click: function () {
       api('importMeds', { personId: b.person.person_id, text: ta.value }).then(function (d) {
-        clear(res);
+        MD.result = d;
         var ch = d.parsed.filter(function (m) { return m.change === '新增'; }).map(function (m) { return { med_id: m.med_id, change: '新增', raw: m.raw }; })
           .concat(d.stopped.map(function (m) { return { med_id: m.med_id, change: '停用' }; }))
           .concat(d.parsed.filter(function (m) { return m.change === '無變動'; }).map(function (m) { return { med_id: m.med_id, change: '無變動', raw: m.raw }; }));
         onSet(ch);
-        res.appendChild(h('table', { cls: 't' }, h('tr', null, h('th', { text: '品項' }), h('th', { text: '變更' })), d.parsed.concat(d.stopped).map(function (m) { return h('tr', null, h('td', { text: m.name }), h('td', { text: m.change })); })));
-        if (d.unparsed.length) res.appendChild(h('p', { cls: 'alert mid', text: '院內代碼未對照 ' + d.unparsed.length + ' 行（請在控制台「藥品手冊」補對照），請人工確認：' + d.unparsed.join('、') }));
-        if (d.outside && d.outside.length) res.appendChild(h('details', { cls: 'med-outside' }, h('summary', { text: '院內品項、不在 CareTeam 藥品字典 ' + d.outside.length + ' 行（不影響類別卡與衛教）' }), h('ul', null, d.outside.map(function (o) { return h('li', { text: o.name + '：' + o.raw + (o.why.indexOf('重複') >= 0 ? '（' + o.why + '）' : '') }); }))));
+        drawMedResult(d);
       }).catch(function (e) { fail(e, res); });
     } } }));
+    function drawMedResult(d) {
+        clear(res);
+        // v1.46.0 W31：系統邊界明示（錯誤安心防護）＋一鍵複製學名到 Lexidrug
+        var gens = d.parsed.map(function (m) { return m.name; });
+        res.appendChild(h('div', { cls: 'alert mid med-boundary', role: 'note' },
+          h('strong', { text: '本系統未檢查交互作用與劑量。' }), '沒有提示不代表沒有交互作用；請以 Lexidrug 相互作用分析與腎劑量工具核對。',
+          gens.length ? h('button', { cls: 'btn quiet', type: 'button', 'data-read': '1', text: '複製學名清單（' + gens.length + '）', on: { click: function () { var txt = gens.join('\n'); (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(function () { toast('已複製，可貼到 Lexidrug'); }).catch(function () { prompt('複製下列學名', gens.join('、')); }); } } }) : null));
+        res.appendChild(h('p', { cls: 'muted med-count', text: '共 ' + d.total + ' 行：辨識 ' + d.parsed.length + ' 個成分；未對照 ' + d.unparsed.length + ' 行' + (d.formulary ? '（依院內藥品手冊 ' + d.formulary.replace(/\.xls$/, '') + '）' : '') }));
+        if (d.over && d.over.length) res.appendChild(h('p', { cls: 'alert high', role: 'alert', text: '超過單次上限，以下 ' + d.over.length + ' 行未處理，請分批貼上：' + d.over.slice(0, 10).join('、') + (d.over.length > 10 ? '…' : '') }));
+        if (d.dups && d.dups.length) res.appendChild(h('p', { cls: 'alert mid', role: 'note', text: '同一成分出現在多行（可能重複用藥）：' + d.dups.map(function (x) { return x.name + '（' + x.lines.join('／') + '）'; }).join('；') }));
+        res.appendChild(h('table', { cls: 't' }, h('tr', null, h('th', { text: '成分' }), h('th', { text: '來源行' }), h('th', { text: '變更' })), d.parsed.concat(d.stopped).map(function (m) { return h('tr', null, h('td', { text: m.name + (m.route && m.route !== '口服' ? '（' + m.route + '）' : '') + (m.in_dict === false && m.change !== '停用' ? '｜無類別衛教' : '') }), h('td', { cls: 'muted', text: (m.product ? m.product + '｜' : '') + (m.via || '') }), h('td', { text: m.change })); })));
+        if (d.unparsed.length) res.appendChild(h('div', { cls: 'alert mid', role: 'note' }, h('p', { text: '未對照 ' + d.unparsed.length + ' 行，未帶入，請人工確認：' }), h('ul', null, d.unparsed.map(function (u) { var sg = (d.suggest || {})[u]; return h('li', null, u, sg ? h('span', { cls: 'muted', text: '｜是否為：' + sg.join('、') + '？（請改寫後再比對）' }) : null); }))));
+        if (d.outside && d.outside.length) res.appendChild(h('details', { cls: 'med-outside' }, h('summary', { text: '院內品項、不在 CareTeam 藥品字典 ' + d.outside.length + ' 行（不影響類別卡與衛教）' }), h('ul', null, d.outside.map(function (o) { return h('li', { text: o.name + '：' + o.raw + (o.why.indexOf('重複') >= 0 ? '（' + o.why + '）' : '') }); }))));
+    }
     w.appendChild(res);
+    if (MD.result) drawMedResult(MD.result);
     // v1.32.0：HIS 帶入藥單 → 放進同一個核對框並比對（仍由使用者確認新增與停用）
     w._fill = function (text, label) { ta.value = text; w.setAttribute('data-src', label || ''); cmp.click(); w.scrollIntoView({ block: 'start' }); };
     return w;
@@ -864,6 +880,7 @@ var CLIENT_VERSION_ = '1.45.0'; // v1.37.2：版本隨網頁程式碼發佈（�
     var K = b.kit; if (!K) return null;
     var box = h('details', { cls: 'kit noprint' }, h('summary', { text: '我的職類卡' + (K.cards && K.cards.length ? '（' + K.cards.length + '）' : '') }));
     if (K.hidden) { box.appendChild(h('p', { cls: 'muted', text: K.reason })); return box; }
+    if (K.undisclosed) box.appendChild(h('p', { cls: 'alert mid', role: 'note', text: '病人尚未知情：' + K.undisclosed.join('、') + '。本區為醫事端內容，請勿讓病人看；單張與「給病人看」不會出現病名。' }));
     if (!K.cards.length) box.appendChild(h('p', { cls: 'muted', text: '本職類在本病人現有疾病沒有已核准的工作卡。' }));
     K.cards.forEach(function (k) {
       var art = h('article', { cls: 'kit-card' }, h('h3', { text: k.disease_name + '｜' + k.triage + (k.pilot ? '（試行，待簽核）' : (k.signed ? '' : '（內容未核准）')) }));
@@ -1303,7 +1320,7 @@ foldDone(d.ack.length >= 4, '承接（四段已確認，展開重看）',       
   }
   function focusCard(q, b, d) {
     var k = q.learner_id + '|' + q.item_id, r = d.results[k] || (d.results[k] = { learner_id: q.learner_id, item_id: q.item_id, variant_id: q.variant ? q.variant.id : '', tb_result: '', tb_mode: q.tb_mode || '口述', direct: !!q.direct });
-    var card = h('article', { cls: 'focus' + (q.item_id === 'HELP' ? ' help' : q.safety ? ' safety' : '') });
+    var card = h('article', { cls: 'focus' + (q.item_id === 'HELP' ? ' help' : q.safety ? ' safety' : ''), 'data-key': q.learner_id + '|' + q.item_id });
     var tag = q.direct ? '直接教回' : q.cat;
     card.appendChild(h('div', { cls: 'head' }, ladder(q.current_level !== undefined ? q.current_level : 0, q.target, q.teach_level), h('div', { cls: 'core', text: q.item_id === 'HELP' ? q.title : q.core }),
       h('span', { cls: 'chip ' + (q.safety ? 'risk' : (['新', '升階', '差額'].indexOf(q.cat) >= 0 ? 'new' : 'ok')), text: tag + '：教到「' + (LV[q.teach_level] || ('L' + q.teach_level)) + '」' })));
@@ -1427,6 +1444,13 @@ foldDone(d.ack.length >= 4, '承接（四段已確認，展開重看）',       
     b.elements_bedside.filter(function (e) { return e.mine && e.required && e.due; }).forEach(function (e) { if (d.elements[e.id] === undefined) m.push(e.name); });
     return m.filter(function (x, i) { return m.indexOf(x) === i; });
   }
+  /** v1.46.0 D14：尚缺清單可點，跳到第一張未登錄教回結果的卡 */
+  function missJump(b, d, m) {
+    if (m.indexOf('教回結果') < 0) return null;
+    var q = b.queue.concat(d.added).filter(function (x) { var r = d.results[x.learner_id + '|' + x.item_id]; return !(r && r.tb_result); })[0];
+    if (!q) return null;
+    return h('button', { cls: 'btn quiet', type: 'button', 'data-read': '1', text: '到「' + String(q.core || '').slice(0, 12) + '」', on: { click: function () { var el = document.querySelector('article.focus[data-key="' + q.learner_id + '|' + q.item_id + '"]'); if (el) { el.scrollIntoView({ block: 'center' }); el.classList.add('flash'); setTimeout(function () { el.classList.remove('flash'); }, 1500); } } } });
+  }
   function renderSubmitBar(b, d) {
     var m = missing(b, d);
     var btn = h('button', { cls: 'btn', type: 'button', disabled: m.length ? true : null, text: d.notDone ? '記錄未能進行' : '送出並產生單張', on: { click: function () { submitEncounter(btn); } } });
@@ -1439,7 +1463,7 @@ foldDone(d.ack.length >= 4, '承接（四段已確認，展開重看）',       
         .then(function () { (S.laterSent = S.laterSent || {})[b.person.person_id] = 1; S.threadAt = 0; toast('已回覆稍後處理'); renderSubmitBar(b, d); }).catch(function (e) { laterBtn.disabled = false; fail(e); });
     } } }) : null;
     var pqBtn = b.pq ? h('button', { cls: 'btn pqbtn', type: 'button', id: 'pqopen', 'aria-haspopup': 'dialog', text: '病人問了問題', on: { click: function () { pqOpen(b); } } }) : null;
-    setBar([pqBtn, laterBtn, h('div', { cls: 'msg', 'aria-live': 'polite' }, m.length ? [h('span', { text: '尚缺：' }), h('b', { text: m.join('、') })] : '可以送出', oq ? h('span', { cls: 'oq', text: '｜有 ' + oq + ' 則留言待您回覆（不影響送出）' }) : null), btn]);
+    setBar([pqBtn, laterBtn, h('div', { cls: 'msg', 'aria-live': 'polite' }, m.length ? [h('span', { text: '尚缺：' }), h('b', { text: m.join('、') }), missJump(b, d, m)] : '可以送出', oq ? h('span', { cls: 'oq', text: '｜有 ' + oq + ' 則留言待您回覆（不影響送出）' }) : null), btn]);
   }
   function submitEncounter(btn) {
     var b = S.b, d = S.draft; btn.disabled = true;
@@ -1455,7 +1479,7 @@ foldDone(d.ack.length >= 4, '承接（四段已確認，展開重看）',       
       nextAppt: d.continuity === '下次見面' && d.nextAppt && d.nextAppt.date ? d.nextAppt : null
     };
     api('submitEncounter', payload, { idemKey: d.idemKey }).then(function (r) {
-      d.dirty = false; dropDraft(d.pid);
+      d.dirty = false; dropDraft(d.pid); S.medDraft = null;
       if (r.replay) { toast('已送出過，不會重複寫入'); location.hash = '#/'; return; }
       if (!r.handout) { toast('已記錄'); S.draft = null; S.b = null; location.hash = '#/'; return; }
       S.handout = { pid: d.pid, id: r.handout.handout_id, draft: r.handout.draft, sections: r.handout.sections, note: r.note, comm: d.communication, completeness: r.completeness, edits: { points: [], hidden: {}, selfWritten: [] } };
@@ -2974,6 +2998,7 @@ foldDone(d.ack.length >= 4, '承接（四段已確認，展開重看）',       
       h('button', { cls: 'btn quiet', type: 'button', id: 'pvon', text: '給病人看', 'aria-label': '切換到給病人看的畫面', on: { click: function () { S.pview = b.person.person_id; S.pvScroll = window.scrollY; renderPatient($('app')); window.scrollTo(0, 0); } } }),
       h('button', { cls: 'btn quiet', type: 'button', id: 'pmsg', 'data-read': '1', text: '留言' + (unread ? '（' + unread + '）' : ''), on: { click: function () { var t = $('thread') || $('pdrawer'); if (t) t.scrollIntoView({ block: 'start' }); } } }),
       h('button', { cls: 'btn quiet', type: 'button', id: 'pmore', 'data-read': '1', text: '更多', on: { click: function () { var t = $('pdrawer'); if (t) t.scrollIntoView({ block: 'start' }); } } })));
+    if (b.unsigned_preview && b.unsigned_preview.unsigned) app.appendChild(h('p', { cls: 'alert mid unsigned-preview', role: 'note', text: '演練預覽：本頁 ' + b.unsigned_preview.total + ' 個項目中 ' + b.unsigned_preview.unsigned + ' 個尚未簽核。正式上線時，未簽核項目不會出現。' }));
     app.appendChild(talkWith(b, d));
     var ot = othersToday(b); if (ot) app.appendChild(ot);
     if (d.resume) app.appendChild(h('div', { cls: 'alert info resume', role: 'region', 'aria-label': '未送出的接觸' },
@@ -3009,6 +3034,8 @@ foldDone(d.ack.length >= 4, '承接（四段已確認，展開重看）',       
     var menu = h('div', { id: 'navmenu', cls: 'nav-menu', hidden: true }, more.map(function (x) { return h('a', { href: x[0], on: { click: function () { menu.hidden = true; btn.setAttribute('aria-expanded', 'false'); } } }, x[1]); }),
       h('button', { cls: 'btn quiet', type: 'button', 'data-read': '1', text: '改用舊版畫面', on: { click: function () { menu.hidden = true; setUi('v1'); } } }));
     var btn = h('button', { id: 'navmore', cls: 'nav-more2', type: 'button', 'aria-expanded': 'false', 'aria-controls': 'navmenu', text: '更多', on: { click: function () { menu.hidden = !menu.hidden; btn.setAttribute('aria-expanded', String(!menu.hidden)); } } });
+    // v1.46.0 D16：Esc 與點外部關閉，焦點回到按鈕
+    if (!S._navDismiss) { S._navDismiss = true; document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { var mm = $('navmenu'), bb = $('navmore'); if (mm && !mm.hidden) { mm.hidden = true; if (bb) { bb.setAttribute('aria-expanded', 'false'); bb.focus(); } } } }); document.addEventListener('click', function (e) { var mm = $('navmenu'), bb = $('navmore'); if (mm && !mm.hidden && !mm.contains(e.target) && e.target !== bb) { mm.hidden = true; if (bb) bb.setAttribute('aria-expanded', 'false'); } }); }
     nav.appendChild(h('div', { cls: 'nav-more-wrap' }, btn, menu));
   }
   var TODAY_TABS = [['#/', '名單'], ['#/cal', '行事曆'], ['#/notes', '本班病歷']];
