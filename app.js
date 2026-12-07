@@ -1363,7 +1363,9 @@ foldDone(d.ack.length >= 4, '承接（四段已確認，展開重看）',       
     if (uiV2()) slimCard(card, q, b, r);
     // 7.4 頁長：已登錄教回結果的卡，把講法收合（教回、障礙、承諾仍在外面）
     var v2Idle = uiV2() && S._activeCard && S._activeCard !== k && !r.tb_result;
-    if ((r.tb_result || v2Idle) && !(S.cardOpen || {})[k]) {
+    // v1.45.0 D-04 團隊裁決：新版中生存必需與求助警訊卡一律不收合
+    var v2Keep = uiV2() && (q.grade === '生存必需' || /^HELP/.test(q.item_id) || ((q.l119 || []).length || (q.led || []).length));
+    if ((r.tb_result || v2Idle) && !v2Keep && !(S.cardOpen || {})[k]) {
       var kids = Array.prototype.slice.call(card.children), ti = kids.findIndex(function (x) { return x.classList && x.classList.contains('tbq'); });
       var st0 = uiV2() ? 1 : 2, mv = kids.slice(st0, ti < 0 ? st0 : ti).filter(function (x) { return !x.classList.contains('pq-oft') && !(st0 === 1 && (x.classList.contains('alert') || x.classList.contains('today-done'))); });
       if (mv.length) { var fold = h('details', { cls: 'teach-fold' }, h('summary', { text: r.tb_result ? '講法與內容（已登錄結果，展開重看）' : '講法與內容（輪到這張時展開）' })); mv.forEach(function (x) { fold.appendChild(x); }); fold.addEventListener('toggle', function () { (S.cardOpen = S.cardOpen || {})[k] = fold.open; }); card.insertBefore(fold, kids[ti < 0 ? st0 : ti]); }
