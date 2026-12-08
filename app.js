@@ -1,5 +1,5 @@
 /* CareTeam 前端（原生 JS；不拼接 HTML，所有文字以 textContent 輸出） */
-var CLIENT_VERSION_ = '1.47.0'; // v1.37.2：版本隨網頁程式碼發佈（不再依 config.js 的 clientVersion，部署時不必改 config.js）；須與後端 APP_VERSION 主次版號一致（測試 b104）
+var CLIENT_VERSION_ = '1.47.1'; // v1.37.2：版本隨網頁程式碼發佈（不再依 config.js 的 clientVersion，部署時不必改 config.js）；須與後端 APP_VERSION 主次版號一致（測試 b104）
 (function () {
   'use strict';
   var CFG = window.CARETEAM_CONFIG || {};
@@ -2538,6 +2538,43 @@ foldDone(d.ack.length >= 4, '承接（四段已確認，展開重看）',       
         : '暫存 ' + rc.staged + ' 列；目前：' + st + '。' + rc.note;
       return h('p', { cls: rc.balanced === false ? 'err' : 'hint', text: txt });
     }
+    // v1.47.1 上線關卡修改第 1 點：團隊會議已逐列裁決者，由授權人一次確認整批；極高風險由第二位不同同仁一次確認
+    function meetingPanel(b) {
+      // v1.47.1：會議裁決整批授權——授權人一次確認；會議條件寫明須具名職類者，依分組由該職類不同同仁閱讀全文後確認
+      var w = h('div', { cls: 'meeting-panel' }, h('p', { cls: 'muted', text: '讀取會議裁決…' }));
+      api('sign.meetingPreview', { batchId: b.batch_id }).then(function (d) {
+        clear(w); var m = d.meta, st = d.states || {};
+        w.appendChild(h('p', null, h('strong', { text: '會議裁決批次：' + m.meeting_id + '（' + m.date + '）' }), '　' + (m.title || '')));
+        w.appendChild(h('p', { cls: 'hint', text: '出席：' + (m.attendees || '—') + '。來源檔：' + m.source + '（SHA-256 ' + String(m.source_sha256 || '').slice(0, 12) + '…）。會議逐列裁決 ' + m.rows + ' 列；暫存 ' + m.staged + '、拒收 ' + m.rejected + '。' }));
+        w.appendChild(h('p', { cls: 'hint', text: '目前：' + Object.keys(st).map(function (k) { return k + ' ' + st[k]; }).join('、') + (d.stale_now ? '。其中 ' + d.stale_now + ' 列會議後已改寫，授權時自動失效、不簽，須另行裁決。' : '。') }));
+        var chk = h('input', { type: 'checkbox', id: 'mt-attest' });
+        var go = function (part, group, btn) { if (!chk.checked) { toast('請先勾選確認'); return; } btn.disabled = true;
+          api('sign.meetingConfirm', { batchId: b.batch_id, attest: m.meeting_id, part: part, group: group || '' }, { idemKey: uid() }).then(function (r) { toast('已套用 ' + r.applied + ' 列' + (r.waiting2 ? '；' + r.waiting2 + ' 列等其他職類確認' : '') + (r.stale ? '；' + r.stale + ' 列因會議後改寫失效' : '') + (r.skipped ? '；' + r.skipped + ' 列非您可確認之職類或已由您確認' : '')); load(b.batch_id); }).catch(function (e) { btn.disabled = false; fail(e, w); }); };
+        var pend = st['待確認'] || 0, mineG = d.groups.filter(function (g) { return g.mine > 0; });
+        if (pend || mineG.length) w.appendChild(h('label', { cls: 'field' }, chk, ' 我確認本批為 ' + m.meeting_id + ' 團隊會議逐列裁決結果；裁決理由與附加條件以來源檔為準；我已閱讀我要確認的分組全文'));
+        if (pend && d.can_authorize) { var b1 = h('button', { cls: 'btn', type: 'button', text: '以團隊會議裁決整批授權（' + pend + ' 列；須職類確認者轉入下方分組）', on: { click: function () { go('all', '', b1); } } }); w.appendChild(b1); }
+        else if (pend) w.appendChild(h('p', { cls: 'hint', text: '整批授權限 L3 或簽核範圍 ALL 之同仁。' }));
+        if (d.groups.length) {
+          w.appendChild(h('h4', { text: '須職類具名確認之分組（會議條件或極高風險；授權人之外須另一位同職類同仁）' }));
+          w.appendChild(h('table', { cls: 'tbl' }, h('thead', null, h('tr', null, ['分組', '列數', '已授權待確認', '尚缺職類（列次）', '您可確認'].map(function (x) { return h('th', { text: x }); }))),
+            h('tbody', null, d.groups.map(function (g) {
+              var cell = h('td');
+              if (g.mine) { var bt = h('button', { cls: 'btn quiet', type: 'button', text: '閱讀全文（' + g.mine + ' 列）', on: { click: function () { openGroup(g, cell, bt); } } }); cell.appendChild(bt); } else cell.appendChild(document.createTextNode('—'));
+              return h('tr', null, h('td', { text: g.group }), h('td', { text: String(g.n) }), h('td', { text: String(g.waiting) }), h('td', { text: Object.keys(g.missing).map(function (k) { return k + ' ' + g.missing[k]; }).join('、') || '—' }), cell);
+            }))));
+        }
+        function openGroup(g, cell, bt) {
+          bt.disabled = true;
+          api('sign.meetingPreview', { batchId: b.batch_id, group: g.group }).then(function (x) {
+            var det = h('details', { open: true }, h('summary', { text: g.group + '：' + x.rows.length + ' 列全文' }),
+              h('ol', null, x.rows.map(function (r) { return h('li', null, h('strong', { text: r.key + '（' + r.risk + '；必要職類 ' + r.need + (r.missing ? '；尚缺 ' + r.missing : '') + (r.first ? '；授權人 ' + r.first : '') + '）' }), h('pre', { cls: 'sign-preview', text: r.preview }), h('p', { cls: 'muted', text: r.reason })); })));
+            var b2 = h('button', { cls: 'btn', type: 'button', text: '確認本分組（' + g.mine + ' 列）', on: { click: function () { go('group', g.group, b2); } } });
+            w.appendChild(det); w.appendChild(b2); det.scrollIntoView && det.scrollIntoView();
+          }).catch(function (e) { bt.disabled = false; fail(e, w); });
+        }
+      }).catch(function (e) { fail(e, w); });
+      return w;
+    }
     function load(batchId) {
       api('sign.pending', batchId ? { batchId: batchId, page: pageOf[batchId] || 1, filter: filterOf[batchId] || {} } : {}).then(function (d) {
         if (!routeAlive(tok)) return;
@@ -2549,6 +2586,7 @@ foldDone(d.ack.length >= 4, '承接（四段已確認，展開重看）',       
           sec.appendChild(h('h3', { text: '批次 ' + b.batch_id + '：共 ' + b.n + ' 列，您可確認 ' + b.mine + ' 列' }));
           sec.appendChild(h('p', { cls: 'hint', text: '風險：' + risk + (b.need2 ? '。其中 ' + b.need2 + ' 列需要兩位不同同仁確認（已有一人確認 ' + b.waiting2 + ' 列）。' : '。') }));
           var rl = recLine(b.reconcile); if (rl) sec.appendChild(rl);
+          if (b.meeting) { sec.appendChild(meetingPanel(b)); box.appendChild(sec); return; } // v1.47.1：會議裁決整批授權
           if (!b.mine) { box.appendChild(sec); return; }
           // v1.44.0 GL-B3：依表格、風險、施工差異篩選；最新批次排最前
           var fo = filterOf[b.batch_id] = filterOf[b.batch_id] || {};
