@@ -1,5 +1,5 @@
 /* CareTeam 前端（原生 JS；不拼接 HTML，所有文字以 textContent 輸出） */
-var CLIENT_VERSION_ = '1.46.2'; // v1.37.2：版本隨網頁程式碼發佈（不再依 config.js 的 clientVersion，部署時不必改 config.js）；須與後端 APP_VERSION 主次版號一致（測試 b104）
+var CLIENT_VERSION_ = '1.46.3'; // v1.37.2：版本隨網頁程式碼發佈（不再依 config.js 的 clientVersion，部署時不必改 config.js）；須與後端 APP_VERSION 主次版號一致（測試 b104）
 (function () {
   'use strict';
   var CFG = window.CARETEAM_CONFIG || {};
@@ -558,8 +558,8 @@ var CLIENT_VERSION_ = '1.46.2'; // v1.37.2：版本隨網頁程式碼發佈（�
         res.appendChild(h('p', { cls: 'muted med-count', text: '共 ' + d.total + ' 行：辨識 ' + d.parsed.length + ' 個成分；未對照 ' + d.unparsed.length + ' 行' + (d.formulary ? '（依院內藥品手冊 ' + d.formulary.replace(/\.xls$/, '') + '）' : '') }));
         if (d.over && d.over.length) res.appendChild(h('p', { cls: 'alert high', role: 'alert', text: '超過單次上限，以下 ' + d.over.length + ' 行未處理，請分批貼上：' + d.over.slice(0, 10).join('、') + (d.over.length > 10 ? '…' : '') }));
         if (d.dups && d.dups.length) res.appendChild(h('p', { cls: 'alert mid', role: 'note', text: '同一成分出現在多行（可能重複用藥）：' + d.dups.map(function (x) { return x.name + '（' + x.lines.join('／') + '）'; }).join('；') }));
-        res.appendChild(h('table', { cls: 't' }, h('tr', null, h('th', { text: '成分' }), h('th', { text: '來源行' }), h('th', { text: '變更' })), d.parsed.concat(d.stopped).map(function (m) { return h('tr', null, h('td', { text: m.name + (m.route && m.route !== '口服' ? '（' + m.route + '）' : '') + (m.in_dict === false && m.change !== '停用' ? '｜無類別衛教' : '') }), h('td', { cls: 'muted', text: (m.product ? m.product + '｜' : '') + (m.via || '') }), h('td', { text: m.change })); })));
-        if (d.unparsed.length) res.appendChild(h('div', { cls: 'alert mid', role: 'note' }, h('p', { text: '未對照 ' + d.unparsed.length + ' 行，未帶入，請人工確認：' }), h('ul', null, d.unparsed.map(function (u) { var sg = (d.suggest || {})[u]; return h('li', null, u, sg ? h('span', { cls: 'muted', text: '｜是否為：' + sg.join('、') + '？（請改寫後再比對）' }) : null); }))));
+        res.appendChild(h('table', { cls: 't' }, h('tr', null, h('th', { text: '成分' }), h('th', { text: '來源行' }), h('th', { text: '變更' })), d.parsed.concat(d.stopped).map(function (m) { return h('tr', null, h('td', { text: m.name + (m.route && m.route !== '口服' ? '（' + m.route + '）' : '') + (m.in_dict === false && m.change !== '停用' ? '｜無類別衛教' : '') }), h('td', { cls: 'muted', text: (m.product ? m.product + '｜' : '') + (m.via || '') }, m.confusable ? h('span', { cls: 'med-confusable', role: 'note', text: '｜易混淆：' + m.confusable + '，請核對原處方' }) : null), h('td', { text: m.change })); })));
+        if (d.unparsed.length) res.appendChild(h('div', { cls: 'alert mid', role: 'note' }, h('p', { text: '未對照 ' + d.unparsed.length + ' 行，未帶入，請人工確認：' }), h('ul', null, d.unparsed.map(function (u) { var sg = (d.suggest || {})[u], bk = (d.blocked || {})[u]; return h('li', null, u, bk ? h('span', { cls: 'med-blocked', text: '｜不建議代換：' + bk.join('；') + '。請依原處方確認' }) : (sg ? h('span', { cls: 'muted', text: '｜是否為：' + sg.join('、') + '？（請改寫後再比對）' }) : null)); }))));
         if (d.outside && d.outside.length) res.appendChild(h('details', { cls: 'med-outside' }, h('summary', { text: '院內品項、不在 CareTeam 藥品字典 ' + d.outside.length + ' 行（不影響類別卡與衛教）' }), h('ul', null, d.outside.map(function (o) { return h('li', { text: o.name + '：' + o.raw + (o.why.indexOf('重複') >= 0 ? '（' + o.why + '）' : '') }); }))));
     }
     w.appendChild(res);

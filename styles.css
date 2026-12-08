@@ -647,3 +647,6 @@ body.v2 .focus .seg.tb button { padding: 0 4px; font-size: 14px; white-space: no
 body.v2 .focus { margin-bottom: var(--s3); }
 article.focus.flash { outline: 3px solid var(--warn, #b26a00); outline-offset: 2px; }
 .med-boundary strong { margin-right: .25em; }
+
+/* v1.46.3：易混淆品名與禁止代換 */
+.med-confusable,.med-blocked{color:var(--danger,#b71c1c);font-weight:600}
