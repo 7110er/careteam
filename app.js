@@ -1,5 +1,5 @@
 /* CareTeam 前端（原生 JS；不拼接 HTML，所有文字以 textContent 輸出） */
-var CLIENT_VERSION_ = '1.46.4'; // v1.37.2：版本隨網頁程式碼發佈（不再依 config.js 的 clientVersion，部署時不必改 config.js）；須與後端 APP_VERSION 主次版號一致（測試 b104）
+var CLIENT_VERSION_ = '1.47.0'; // v1.37.2：版本隨網頁程式碼發佈（不再依 config.js 的 clientVersion，部署時不必改 config.js）；須與後端 APP_VERSION 主次版號一致（測試 b104）
 (function () {
   'use strict';
   var CFG = window.CARETEAM_CONFIG || {};
@@ -498,6 +498,78 @@ var CLIENT_VERSION_ = '1.46.4'; // v1.37.2：版本隨網頁程式碼發佈（�
     if (hint.length) w.appendChild(h('div', { cls: 'hint', text: hint.join('；') }));
     return w;
   }
+  // v1.47.0 W18：院內必擋（X）置頂、考慮調整（D）第二層不中斷；附 Lexidrug 連結
+  var LEXI_IX = 'https://online.lexi.com/lco/action/interact';
+  function ixLine(r) { return r.a.join('／') + ' × ' + r.b.join('／') + (r.conditional ? '（條件式：' + (r.note || '請核對劑型') + '）' : (r.note ? '（' + r.note + '）' : '')); }
+  function ixBlock(box, ix, open) {
+    var xs = ix.filter(function (r) { return r.level === 'X'; }), ds = ix.filter(function (r) { return r.level === 'D'; });
+    if (xs.length) box.appendChild(h('div', { cls: 'alert high ix-x', role: 'alert' }, h('strong', { text: '院內必擋（Lexidrug X，避免合併）' + (open ? (open.length ? '：' + open.length + ' 對未處置，請於「Lexidrug 查詢紀錄」填處置' : '：已記錄處置') : '：核對後請於「Lexidrug 查詢紀錄」填處置') }),
+      h('ul', null, xs.map(function (r) { return h('li', { text: ixLine(r) + (open && open.indexOf(r.id) >= 0 ? '｜未處置' : '') }); })),
+      h('a', { href: LEXI_IX, target: '_blank', rel: 'noopener', text: '開啟 Lexidrug 相互作用分析' })));
+    if (ds.length) box.appendChild(h('details', { cls: 'ix-d' }, h('summary', { text: '考慮調整（Lexidrug D）' + ds.length + ' 對' }), h('ul', null, ds.map(function (r) { return h('li', { text: ixLine(r) }); }))));
+  }
+  // v1.47.0 J12：拼字建議改為按鈕；點選須二次確認（顯示成分與 ATC，跨藥理大類加警示）並留紀錄，確認後改寫該行再比對
+  // v1.47.0 J08：腎功能三級（醫事端）；不顯示切點與劑量，附 Lexidrug 連結
+  function renalTag(r) { return h('a', { cls: 'renal-tag ' + (r.tier === '需調整' ? 'adj' : 'ok'), href: r.lexi, target: '_blank', rel: 'noopener', title: '切點與劑量以 Lexidrug 專論為準', text: '｜腎：' + r.tier + (r.note ? '（' + r.note + '）' : '') }); }
+  function sugPick(raw, list) {
+    var box = h('span', { cls: 'med-sug' }, h('span', { cls: 'muted', text: '｜是否為：' }));
+    list.forEach(function (x) {
+      box.appendChild(h('button', { cls: 'chip-btn' + (x.atc_conflict ? ' warn' : ''), type: 'button', text: x.text + (x.atc ? '［' + x.atc + '］' : ''), on: { click: function () {
+        var cf = h('span', { cls: 'alert ' + (x.atc_conflict ? 'high' : 'mid') + ' med-sug-confirm', role: 'alert' },
+          (x.atc_conflict ? '建議分屬不同藥理大類（ATC 第一層不同），可能是不同藥。' : '') + '確定原字串「' + raw + '」是 ' + x.text + '？請核對原處方。',
+          h('button', { cls: 'btn', type: 'button', text: '確定改寫並重新比對', on: { click: function () {
+            var ta = document.querySelector('#medbox textarea'); if (!ta) return;
+            ta.value = ta.value.split('\n').map(function (l) { return l.trim() === raw.trim() ? (x.label || x.text) : l; }).join('\n'); ta.dispatchEvent(new Event('input'));
+            api('medSuggestPick', { personId: S.b.person.person_id, raw: raw, pick: x.text, atcConflict: !!x.atc_conflict }).catch(function () { });
+            var bt = [].filter.call(document.querySelectorAll('#medbox button'), function (q) { return q.textContent === '比對變更'; })[0]; if (bt) bt.click();
+          } } }),
+          h('button', { cls: 'btn quiet', type: 'button', text: '取消', on: { click: function () { cf.remove(); } } }));
+        box.appendChild(cf);
+      } } }));
+    });
+    return box;
+  }
+  // v1.47.0 W17：Lexidrug 查詢紀錄（K 分冊；藥師填，醫師可看；病人端不出現）
+  function lexiPanel(b) {
+    var L = b.lexi, w = h('div', { cls: 'lexi-panel' }, h('h3', { text: 'Lexidrug 查詢紀錄' }));
+    ixBlock(w, L.ix || [], L.open_x || []);
+    var st = L.last ? '最近查詢 ' + String(L.last.ts).slice(0, 16).replace('T', ' ') + '｜最高等級 ' + L.last.highest + (L.last.notify === '已通知' ? '｜已通知醫師 ' + L.last.notify_ts : '') : '尚無 Lexidrug 查詢紀錄';
+    if (L.stale) st += '｜藥單已變更，需重查'; else if (L.recheck) st += '｜跨住院或門診段落，建議重查';
+    w.appendChild(h('p', { cls: (L.stale || L.recheck || (!L.last && (L.ix || []).length)) ? 'alert mid lexi-status' : 'muted lexi-status', role: 'note', text: st }));
+    if (L.last && L.last.pairs.length) w.appendChild(h('ul', { cls: 'lexi-last' }, L.last.pairs.map(function (x) { return h('li', { text: x.a + ' × ' + x.b + '（' + x.level + '）' + (x.action ? '：' + x.action : '') + (x.monitor ? '，監測' + x.monitor : '') + (x.notify_ts ? '，通知 ' + x.notify_ts : '') }); })));
+    if (b.role === 'PH' && (b.meds || []).length) w.appendChild(lexiForm(b));
+    return w;
+  }
+  function lexiForm(b) {
+    var L = b.lexi, ACT = ['', '暫停', '換藥', '調整劑量或間隔', '加監測', '經醫師同意續用', '不需處置'];
+    var f = { highest: '', notify: '', edu: '' }, rows = [];
+    var sel = function (opts, v) { var s = h('select'); opts.forEach(function (o) { s.appendChild(h('option', { value: o, text: o || '（選）' })); }); s.value = v || ''; return s; };
+    var tbl = h('table', { cls: 't lexi-pairs' }, h('tr', null, ['藥 A', '藥 B', '等級', '處置', '監測', '通知時間'].map(function (t) { return h('th', { text: t }); })));
+    var addRow = function (r) {
+      var a = h('input', { value: r.a || '', 'aria-label': '藥 A' }), bb = h('input', { value: r.b || '', 'aria-label': '藥 B' });
+      var lv = sel(['X', 'D', 'C', 'B', 'A'], r.level || 'C'), ac = sel(r.id === 'B014' ? ACT.concat(['轉換中，依醫囑']) : ACT, ''), mo = h('input', { 'aria-label': '監測', placeholder: '續用必填' }), nt = h('input', { 'aria-label': '通知時間', placeholder: 'HH:MM' });
+      if (r.id) { a.readOnly = bb.readOnly = true; lv.disabled = true; }
+      rows.push({ id: r.id || '', a: a, b: bb, lv: lv, ac: ac, mo: mo, nt: nt });
+      tbl.appendChild(h('tr', null, h('td', null, a), h('td', null, bb), h('td', null, lv), h('td', null, ac), h('td', null, mo), h('td', null, nt)));
+    };
+    (L.ix || []).forEach(function (r) { addRow({ id: r.id, a: r.a.join('／'), b: r.b.join('／'), level: r.level }); });
+    var nts = h('input', { 'aria-label': '通知醫師時間', placeholder: 'HH:MM' }), sum = h('textarea', { 'aria-label': 'Lexidrug 處置摘要', placeholder: '中文改寫；英文摘錄 ≤15 字' });
+    var d = h('details', { cls: 'lexi-form' }, h('summary', { text: L.last && !L.stale ? '再記錄一次 Lexidrug 查詢' : '記錄 Lexidrug 查詢' }),
+      h('p', { cls: 'hint', text: '1. 複製學名清單 → 2. 在 Lexidrug 相互作用分析貼上並分析 → 3. 回來記錄最高等級、X 與 D 藥對及處置。院內必擋已自動帶入，須逐對填處置。' }),
+      h('div', { cls: 'row' }, h('button', { cls: 'btn quiet', type: 'button', text: '複製學名清單（' + L.gens.length + '）', on: { click: function () { var t = L.gens.join('\n'); (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () { toast('已複製，可貼到 Lexidrug'); }).catch(function () { prompt('複製下列學名', t); }); } } }),
+        h('a', { href: LEXI_IX, target: '_blank', rel: 'noopener', text: '開啟 Lexidrug 相互作用分析' })),
+      h('div', { cls: 'field' }, h('span', { cls: 'lab', text: 'Lexidrug 最高等級' }), seg(['X', 'D', 'C', 'B', 'A', '無交互作用'].map(function (v) { return { v: v, t: v }; }), '', function (v) { f.highest = v; }, '', 'Lexidrug 最高等級')),
+      tbl, h('button', { cls: 'btn quiet', type: 'button', text: '新增藥對', on: { click: function () { addRow({}); } } }),
+      h('div', { cls: 'field' }, h('span', { cls: 'lab', text: '通知醫師（X 必填）' }), seg([{ v: '已通知', t: '已通知' }, { v: '不需', t: '不需' }], '', function (v) { f.notify = v; }, '', '通知醫師'), nts),
+      h('div', { cls: 'field' }, h('span', { cls: 'lab', text: '病人衛教需要' }), seg([{ v: '是', t: '是' }, { v: '否', t: '否' }], '', function (v) { f.edu = v; }, '', '病人衛教需要')),
+      sum,
+      h('button', { cls: 'btn', type: 'button', text: '送出 Lexidrug 查詢紀錄', on: { click: function () {
+        var pairs = rows.filter(function (r) { return r.a.value.trim() && r.b.value.trim(); }).map(function (r) { return { ix_id: r.id, a: r.a.value.trim(), b: r.b.value.trim(), level: r.lv.value, action: r.ac.value, monitor: r.mo.value.trim(), notify_ts: r.nt.value.trim() }; });
+        api('lexiLog', { personId: b.person.person_id, setting: b.setting, listHash: L.list_hash, highest: f.highest, pairs: pairs, notify: f.notify, notifyTs: nts.value.trim(), edu: f.edu, summary: sum.value.trim() })
+          .then(function (nb) { S.b = nb; toast('已記錄 Lexidrug 查詢'); renderPatient($('app')); }).catch(fail);
+      } } }));
+    return d;
+  }
   function medBox(b, onSet) {
     var w = h('section', { id: 'medbox' }, h('h2', { text: '用藥核對' }));
     var ta = h('textarea', { 'aria-label': '貼上目前藥單', placeholder: '貼上目前藥單，每行一個品項' });
@@ -533,6 +605,7 @@ var CLIENT_VERSION_ = '1.46.4'; // v1.37.2：版本隨網頁程式碼發佈（�
       });
       w.appendChild(h('details', null, h('summary', { text: '現行用藥與用途（' + b.meds.length + '）' }), ml));
     }
+    if (b.lexi) w.appendChild(lexiPanel(b));
     // v1.46.0 W35：貼上內容與比對結果存在草稿（重繪不清空）
     var MD = S.medDraft = (S.medDraft && S.medDraft.pid === b.person.person_id) ? S.medDraft : { pid: b.person.person_id, text: '', result: null };
     ta.value = MD.text; ta.addEventListener('input', function () { MD.text = ta.value; });
@@ -553,14 +626,15 @@ var CLIENT_VERSION_ = '1.46.4'; // v1.37.2：版本隨網頁程式碼發佈（�
         // v1.46.0 W31：系統邊界明示（錯誤安心防護）＋一鍵複製學名到 Lexidrug
         var gens = d.parsed.map(function (m) { return m.name; });
         res.appendChild(h('div', { cls: 'alert mid med-boundary', role: 'note' },
-          h('strong', { text: '本系統未檢查交互作用與劑量。' }), '沒有提示不代表沒有交互作用；請以 Lexidrug 相互作用分析與腎劑量工具核對。',
+          h('strong', { text: '本系統只比對院內必擋與考慮調整清單（X ' + ((d.ix_count || {}).X || 0) + ' 對、D ' + ((d.ix_count || {}).D || 0) + ' 對），未檢查其他交互作用與劑量。' }), '沒有提示不代表沒有交互作用；請以 Lexidrug 相互作用分析與腎劑量工具核對。',
           gens.length ? h('button', { cls: 'btn quiet', type: 'button', 'data-read': '1', text: '複製學名清單（' + gens.length + '）', on: { click: function () { var txt = gens.join('\n'); (navigator.clipboard ? navigator.clipboard.writeText(txt) : Promise.reject()).then(function () { toast('已複製，可貼到 Lexidrug'); }).catch(function () { prompt('複製下列學名', gens.join('、')); }); } } }) : null));
+        ixBlock(res, d.ix || [], null);
         res.appendChild(h('p', { cls: 'muted med-count', text: '共 ' + d.total + ' 行：辨識 ' + d.parsed.length + ' 個成分；未對照 ' + d.unparsed.length + ' 行' + (d.formulary ? '（依院內藥品手冊 ' + d.formulary.replace(/\.xls$/, '') + '）' : '') }));
         if (d.over && d.over.length) res.appendChild(h('p', { cls: 'alert high', role: 'alert', text: '超過單次上限，以下 ' + d.over.length + ' 行未處理，請分批貼上：' + d.over.slice(0, 10).join('、') + (d.over.length > 10 ? '…' : '') }));
         if (d.dups && d.dups.length) res.appendChild(h('p', { cls: 'alert mid', role: 'note', text: '同一成分出現在多行（可能重複用藥）：' + d.dups.map(function (x) { return x.name + '（' + x.lines.join('／') + '）'; }).join('；') }));
-        res.appendChild(h('table', { cls: 't' }, h('tr', null, h('th', { text: '成分' }), h('th', { text: '來源行' }), h('th', { text: '變更' })), d.parsed.concat(d.stopped).map(function (m) { return h('tr', null, h('td', { text: m.name + (m.route && m.route !== '口服' ? '（' + m.route + '）' : '') + (m.in_dict === false && m.change !== '停用' ? '｜無類別衛教' : '') }), h('td', { cls: 'muted', text: (m.product ? m.product + '｜' : '') + (m.via || '') }, m.confusable ? h('span', { cls: 'med-confusable', role: 'note', text: '｜易混淆：' + m.confusable + '，請核對原處方' }) : null), h('td', { text: m.change })); })));
-        if (d.unparsed.length) res.appendChild(h('div', { cls: 'alert mid', role: 'note' }, h('p', { text: '未對照 ' + d.unparsed.length + ' 行，未帶入，請人工確認：' }), h('ul', null, d.unparsed.map(function (u) { var sg = (d.suggest || {})[u], bk = (d.blocked || {})[u]; return h('li', null, u, bk ? h('span', { cls: 'med-blocked', text: '｜不建議代換：' + bk.join('；') + '。請依原處方確認' }) : (sg ? h('span', { cls: 'muted', text: '｜是否為：' + sg.join('、') + '？（請改寫後再比對）' }) : null)); }))));
-        if (d.outside && d.outside.length) res.appendChild(h('details', { cls: 'med-outside' }, h('summary', { text: '院內品項、不在 CareTeam 藥品字典 ' + d.outside.length + ' 行（不影響類別卡與衛教）' }), h('ul', null, d.outside.map(function (o) { return h('li', { text: o.name + '：' + o.raw + (o.why.indexOf('重複') >= 0 ? '（' + o.why + '）' : '') }); }))));
+        res.appendChild(h('table', { cls: 't' }, h('tr', null, h('th', { text: '成分' }), h('th', { text: '來源行' }), h('th', { text: '變更' })), d.parsed.concat(d.stopped).map(function (m) { return h('tr', null, h('td', { text: m.name + (m.route && m.route !== '口服' ? '（' + m.route + '）' : '') + (m.in_dict === false && m.change !== '停用' ? '｜無類別衛教' : '') }, m.renal ? renalTag(m.renal) : null), h('td', { cls: 'muted', text: (m.product ? m.product + '｜' : '') + (m.via || '') }, m.confusable ? h('span', { cls: 'med-confusable', role: 'note', text: '｜易混淆：' + m.confusable + '，請核對原處方' }) : null), h('td', { text: m.change })); })));
+        if (d.unparsed.length) res.appendChild(h('div', { cls: 'alert mid', role: 'note' }, h('p', { text: '未對照 ' + d.unparsed.length + ' 行，未帶入，請人工確認：' }), h('ul', null, d.unparsed.map(function (u) { var sg = (d.suggest || {})[u], bk = (d.blocked || {})[u]; return h('li', null, u, bk ? h('span', { cls: 'med-blocked', text: '｜不建議代換：' + bk.join('；') + '。請依原處方確認' }) : (sg ? sugPick(u, (d.suggest_x || {})[u] || sg.map(function (t) { return { text: t }; })) : null)); }))));
+        if (d.outside && d.outside.length) res.appendChild(h('details', { cls: 'med-outside' }, h('summary', { text: '院內品項、不在 CareTeam 藥品字典 ' + d.outside.length + ' 行（不影響類別卡與衛教）' }), h('ul', null, d.outside.map(function (o) { return h('li', null, o.name + '：' + o.raw + (o.why.indexOf('重複') >= 0 ? '（' + o.why + '）' : ''), o.renal ? renalTag(o.renal) : null); }))));
     }
     w.appendChild(res);
     if (MD.result) drawMedResult(MD.result);
@@ -699,11 +773,10 @@ var CLIENT_VERSION_ = '1.46.4'; // v1.37.2：版本隨網頁程式碼發佈（�
         var t = document.querySelector('[data-el="' + e.id + '"]'); if (t) { t.scrollIntoView({ block: 'center' }); var f = t.querySelector('button, input, select'); if (f) f.focus(); }
       } } }));
   }
-  /* v1.4 離線待送：只存處置與防重複鍵，不存病人頁內容；登出時與草稿一起清除；不自動重送 */
+  /* v1.4 離線待送（v1.47.0 H16 起不再新增；只為清空舊版已存於裝置的待送，仍可重送或於登出時清除）：不自動重送 */
   function pqOutKey() { return S.me ? DRAFT_PREFIX + 'pqout.' + S.me.person_id + '.' + S.me.acting_role : ''; }
   function pqOutGet() { var ls = store(), k = pqOutKey(); if (!ls || !k) return []; try { return JSON.parse(ls.getItem(k) || '[]') || []; } catch (e) { return []; } }
   function pqOutSet(L) { var ls = store(), k = pqOutKey(); if (!ls || !k) return; try { if (L.length) ls.setItem(k, JSON.stringify(L)); else ls.removeItem(k); } catch (e) { } }
-  function pqOutPush(o) { var L = pqOutGet(); L.push(o); pqOutSet(L); pqOutRefresh(o.pid); }
   /** 不重繪整頁（保留捲動與草稿畫面），只換掉或補上病人頁頂端的待送列 */
   function pqOutRefresh(pid) { var app = curView(), old = app && app.querySelector('.pq-out'), nb = pqOutBanner(pid); if (old) old.remove(); if (nb && app) app.insertBefore(nb, app.firstChild); }
   function pqOutBanner(pid) {
@@ -845,7 +918,7 @@ var CLIENT_VERSION_ = '1.46.4'; // v1.37.2：版本隨網頁程式碼發佈（�
       var payload = { personId: b.person.person_id, qtype: qt.id, qaId: sel.qa ? sel.qa.qa_id : '', topicId: st.topic, text: st.text, action: action, familiar: st.familiar, replyMode: action === '轉問' ? st.mode : '', replyDate: st.date, seconds: Math.round((Date.now() - (S.pqOpenTs || Date.now())) / 1000), faqShown: !!(st.faqs && st.faqs.length) };
       // v1.4：每次按下給一把防重複鍵；重送沿用同一把，伺服器只記一次
       var key = uid();
-      api('pq.submit', payload, { idemKey: key })
+      (function send() { api('pq.submit', payload, { idemKey: key })
         .then(function (r) {
           clear(card);
           if (action === '已照答' && st.tri && st.tri.answer) (S.pqAnswered = S.pqAnswered || []).push({ pid: b.person.person_id, answer: st.tri.answer });
@@ -859,11 +932,12 @@ var CLIENT_VERSION_ = '1.46.4'; // v1.37.2：版本隨網頁程式碼發佈（�
           var f = card.querySelector('button'); if (f) f.focus();
         }).catch(function (e) {
           if (!(e && e.code === 'NETWORK')) { toast(e.message); return; }
-          pqOutPush({ pid: b.person.person_id, action: action, payload: payload, idemKey: key, ask: sel.qa ? sel.qa.ask : (qt.name || ''), ts: Date.now() });
+          // v1.47.0 H16（Fu 醫師簽核之 H 分冊；依 D28「不做離線儲存」）：離線不存裝置，只留在本頁記憶體；恢復連線後以同一冪等鍵重試
           clear(card);
-          card.appendChild(h('p', { cls: 'alert mid', role: 'status', text: '網路不通：這筆「' + action + '」已存在這台裝置，尚未送出。連線後在病人頁按「重送」。' + (action === '轉問' ? '還沒有回覆約定，先不要答應病人回覆日期。' : '') }));
-          card.appendChild(h('button', { cls: 'btn', type: 'button', text: '回到原畫面', on: { click: function () { pqClose(); renderPatient($('app')); } } }));
-        });
+          card.appendChild(h('p', { cls: 'alert mid', role: 'status', text: '網路不通：這筆「' + action + '」尚未送出，也不會存在這台裝置。恢復連線後按「重試送出」；關閉此畫面即放棄。' + (action === '轉問' ? '還沒有回覆約定，先不要答應病人回覆日期。' : '') }));
+          card.appendChild(h('button', { cls: 'btn', type: 'button', text: '重試送出', on: { click: function () { send(); } } }));
+          card.appendChild(h('button', { cls: 'btn quiet', type: 'button', text: '放棄並回到原畫面', on: { click: function () { pqClose(); renderPatient($('app')); } } }));
+        }); })();
     }
     if (sel.qa) run();
   }

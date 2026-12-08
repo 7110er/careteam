@@ -650,3 +650,13 @@ article.focus.flash { outline: 3px solid var(--warn, #b26a00); outline-offset: 2
 
 /* v1.46.3：易混淆品名與禁止代換 */
 .med-confusable,.med-blocked{color:var(--danger,#b71c1c);font-weight:600}
+/* v1.47.0 W17／W18／J08／J12 */
+.ix-x ul, .ix-d ul, .lexi-last { margin: .3em 0 .3em 1.2em; }
+.lexi-panel { margin-top: .8em; border-top: 1px solid var(--line, #ccc); padding-top: .5em; }
+.lexi-pairs input, .lexi-pairs select { width: 100%; min-width: 5em; }
+.renal-tag { font-size: .9em; text-decoration: none; }
+.renal-tag.adj { color: #8a4b00; font-weight: 600; }
+.renal-tag.ok { color: #2e6b3a; }
+.med-sug .chip-btn { margin: 0 .2em; }
+.med-sug .chip-btn.warn { border-color: #b3261e; }
+.med-sug-confirm { display: block; margin: .3em 0; }
