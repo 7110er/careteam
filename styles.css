@@ -683,3 +683,46 @@ article.focus.flash { outline: 3px solid var(--warn, #b26a00); outline-offset: 2
 @media (prefers-reduced-motion: no-preference) { .p-skeleton .sk { animation: skpulse 1.6s ease-in-out infinite; } @keyframes skpulse { 50% { opacity: .25; } } }
 .med-wrap .chk { min-height: 44px; }
 .residual-dash { margin: 12px 0; }
+
+/* ---------- v1.50.0 管理者視角 ---------- */
+.period-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin: var(--s2) 0 var(--s3); }
+.period-bar .pcur { font-size: var(--t-md); min-width: 9em; text-align: center; }
+.dash-sec > summary { cursor: pointer; list-style: none; }
+.dash-sec > summary::-webkit-details-marker { display: none; }
+.dash-sec > summary h2 { display: inline; }
+.dash-sec > summary::before { content: '▸ '; color: var(--ink-3); }
+.dash-sec[open] > summary::before { content: '▾ '; }
+.kpi-hidden { margin: var(--s2) 0; }
+.kpi-hidden > summary { cursor: pointer; color: var(--teal-2); min-height: 44px; display: flex; align-items: center; }
+.kpi .st-badge { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 3px; font-size: var(--t-xs); border: 1px solid var(--line-strong); color: var(--ink-2); }
+.kpi.st-未達 .st-badge { border-color: var(--amber); color: var(--amber); font-weight: 700; }
+.kpi.st-達標 .st-badge { border-color: var(--teal); color: var(--teal-2); }
+.spark-x .last { font-weight: 700; color: var(--ink); }
+.signals .sig-list { padding-left: 1.4em; }
+.signals .sig-list li { margin: var(--s3) 0; }
+.signals .sig-done { color: var(--ink-3); }
+.signals .who, .ov-top .who { font-size: var(--t-sm); color: var(--ink-2); }
+.ov-top { border-left: 4px solid var(--ink); padding: var(--s2) var(--s4); margin: var(--s3) 0 var(--s4); }
+.ov-top .trustline .chip { margin-right: 6px; }
+.chip.warn { border-color: var(--amber); color: var(--amber); }
+.ov-tiles { display: grid; gap: 0; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); border-top: 1px solid var(--line); border-left: 1px solid var(--line); }
+.ov-tile { min-height: 0; }
+.heat-wrap { overflow-x: auto; }
+table.heat th[scope=row] { white-space: nowrap; text-align: left; font-weight: 600; }
+table.heat td, table.heat th { padding: 6px 8px; }
+.hs-達標 { background: color-mix(in srgb, var(--teal) 18%, transparent); }
+.hs-未達 { background: color-mix(in srgb, var(--amber) 28%, transparent); font-weight: 700; }
+.hs-無目標 { background: transparent; }
+.hs-樣本不足, .hs-na, .heat-na { color: var(--ink-3); background: repeating-linear-gradient(45deg, transparent 0 6px, color-mix(in srgb, var(--line) 60%, transparent) 6px 7px); }
+.legend .hs { display: inline-block; width: 14px; height: 14px; vertical-align: middle; margin-right: 4px; border: 1px solid var(--line); }
+.legend .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 4px; vertical-align: middle; }
+.legend .dot.teal { background: var(--teal); } .legend .dot.amber { background: var(--amber); }
+.dumbbell { width: 100%; max-width: 640px; height: auto; }
+tr.overdue td { color: var(--amber); }
+tr.hr td:first-child { font-weight: 700; }
+table.sign th { width: 9em; text-align: left; } table.sign td { min-width: 14em; height: 2em; }
+/* SI-06 會議模式：放大字級、隱藏導覽與篩選，投影用 */
+body.meeting #nav, body.meeting .dash-filters, body.meeting .dash-q, body.meeting .tabs, body.meeting .actions-panel details { display: none !important; }
+body.meeting { font-size: 118%; }
+body.meeting .kpi .v { font-size: calc(var(--t-xxl) * 1.15); }
+@media print { .period-bar, .signals button, .signals input { display: none !important; } }

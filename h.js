@@ -12,7 +12,7 @@
   var token = (location.hash || '').slice(1);
   history.replaceState(null, '', location.pathname); // 不在網址列與歷史保留權杖
   function post(action, payload) {
-    return fetch(CFG.apiUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: action, payload: payload, clientVersion: '1.49.0' /* v1.37.2：隨網頁程式碼發佈；與 app.js CLIENT_VERSION_ 同步（測試 b104） */ }) }).then(function (r) { return r.json(); });
+    return fetch(CFG.apiUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: action, payload: payload, clientVersion: '1.50.0' /* v1.37.2：隨網頁程式碼發佈；與 app.js CLIENT_VERSION_ 同步（測試 b104） */ }) }).then(function (r) { return r.json(); });
   }
   function msg(t) { while (app.firstChild) app.removeChild(app.firstChild); app.appendChild(h('div', { cls: 'sheet large' }, h('p', { text: t }))); }
   if (!/^[a-f0-9]{40}$/.test(token)) { msg('連結無效。請向照護人員索取紙本單張。'); return; }
