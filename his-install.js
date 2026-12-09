@@ -1,6 +1,6 @@
 /* CareTeam 擷取書籤安裝頁：以 his_bookmark.js 為範本產生兩個 javascript: 書籤（藍圖第 70 章） */
 (function () {
-  var CFG = window.CARETEAM_CONFIG || {}, ver = '1.47.1'; // 書籤版本隨本檔發布，不取 config.js（config.js 的 clientVersion 常停在舊版）
+  var CFG = window.CARETEAM_CONFIG || {}, ver = '1.47.2'; // 書籤版本隨本檔發布，不取 config.js（config.js 的 clientVersion 常停在舊版）
   var dir = location.pathname.replace(/[^/]*$/, ''), target = location.origin + dir + '#/his';
   var box = document.getElementById('links');
   document.getElementById('ver').textContent = '書籤版本 ' + ver + '；目標 ' + target + '。CareTeam 升版後請重新安裝。';
