@@ -1,5 +1,5 @@
 /* CareTeam 前端（原生 JS；不拼接 HTML，所有文字以 textContent 輸出） */
-var CLIENT_VERSION_ = '1.48.1'; // v1.37.2：版本隨網頁程式碼發佈（不再依 config.js 的 clientVersion，部署時不必改 config.js）；須與後端 APP_VERSION 主次版號一致（測試 b104）
+var CLIENT_VERSION_ = '1.49.0'; // v1.37.2：版本隨網頁程式碼發佈（不再依 config.js 的 clientVersion，部署時不必改 config.js）；須與後端 APP_VERSION 主次版號一致（測試 b104）
 (function () {
   'use strict';
   var CFG = window.CARETEAM_CONFIG || {};
@@ -147,7 +147,7 @@ var CLIENT_VERSION_ = '1.48.1'; // v1.37.2：版本隨網頁程式碼發佈（�
     }
     var who = clear($('who')); who.hidden = false;
     var roles = me.tester ? S.info.roles.map(function (r) { return r.id; }) : me.roles;
-    var sel = h('select', { 'aria-label': '目前職類', on: { change: function () { api('switchRole', { role: sel.value }).then(function (d) { S.session = d.session; S.me = d.me; chrome(); route(); }).catch(fail); } } },
+    var sel = h('select', { 'aria-label': '目前職類', on: { change: function () { api('switchRole', { role: sel.value }).then(function (d) { S.session = d.session; S.me = d.me; /* v1.49.0 CT-B-01：換職類後不得沿用前一職類的病人包 */ S.b = null; S.draft = null; chrome(); route(); }).catch(fail); } } },
       roles.map(function (r) { var nm = (S.info.roles.filter(function (x) { return x.id === r; })[0] || {}).name || r; return h('option', { value: r, selected: r === me.acting_role, text: nm }); }));
     who.appendChild(h('span', { text: me.name }));
     who.appendChild(h('button', { cls: 'btn quiet', type: 'button', id: 'logout', text: '登出', on: { click: function () { dropAllDrafts(); S.session = ''; sessKeep(''); S.me = null; S.b = null; S.draft = null; showLogin('已登出。'); } } }));
@@ -657,16 +657,22 @@ var CLIENT_VERSION_ = '1.48.1'; // v1.37.2：版本隨網頁程式碼發佈（�
 
   /* ---------- 床邊 ---------- */
   function patient(app, pid) {
-    app.appendChild(h('p', { cls: 'muted', text: '讀取中…' }));
-    var load = S.b && S.b.person.person_id === pid ? Promise.resolve(S.b) : api('recomputeQueue', { personId: pid });
+    // v1.49.0 CT-F-01／F-02／F-03：先畫骨架（預留高度，減少版面位移）；8 秒仍未回應顯示說明，30 秒可重試
+    var stat = h('p', { cls: 'muted', role: 'status', 'aria-live': 'polite', text: '讀取中…' });
+    var skel = h('div', { cls: 'p-skeleton', 'aria-hidden': 'true' }, h('div', { cls: 'sk sk-title' }), h('div', { cls: 'sk sk-steps' }), h('div', { cls: 'sk sk-block' }), h('div', { cls: 'sk sk-block' }));
+    app.appendChild(stat); app.appendChild(skel);
+    var t8 = setTimeout(function () { stat.textContent = '仍在讀取：伺服器回應較慢，請稍候。'; }, 8000);
+    var t30 = setTimeout(function () { clear(stat).appendChild(h('span', null, '讀取超過 30 秒。', h('button', { cls: 'btn quiet', type: 'button', text: '重試', on: { click: function () { S.b = null; route(); } } }))); }, 30000);
+    var load = S.b && S.b.person.person_id === pid && S.b.role === S.me.acting_role ? Promise.resolve(S.b) : api('recomputeQueue', { personId: pid });
     var tok = routeToken();
     load.then(function (b) {
+      clearTimeout(t8); clearTimeout(t30);
       if (!routeAlive(tok)) return; // A73-03：換頁後晚到的病人資料不得覆寫 S.b
       if (!S.b || S.b !== b) S.pqTri = {};
       S.b = b;
       if (!S.draft || S.draft.pid !== pid) { S.draft = newDraft(b); var saved = loadDraft(pid); if (saved) S.draft.resume = saved; }
       renderPatient(app);
-    }).catch(function (e) { fail(e, app); });
+    }).catch(function (e) { clearTimeout(t8); clearTimeout(t30); fail(e, app); });
   }
   function newDraft(b) {
     var prevAck = b.handover ? [] : ['S', 'B', 'A', 'R'];
@@ -675,7 +681,7 @@ var CLIENT_VERSION_ = '1.48.1'; // v1.37.2：版本隨網頁程式碼發佈（�
       events: [], learnerIds: b.learners.filter(function (l) { return l.present; }).map(function (l) { return l.id; }),
       communication: '無困難', time: '一般', curiosity: b.curiosity || '一般', primary: b.primary || '', wanted: '',
       elements: {}, results: {}, added: [], commits: {}, followups: {}, overrideReason: '', nextRoles: [], nextNote: '', refer: [], nextAppt: null, readmitBarrier: '', decisions: [], medChanges: null, notDone: '',
-      certainty: b.certainty || '', continuity: '', bed: b.bed && b.bed.value || '', ward: b.place ? b.place.ward : '', dept: b.place ? b.place.dept : '', deliverSkip: {}
+      certainty: b.certainty || '', continuity: '', resAck: {}, residuals: [], bed: b.bed && b.bed.value || '', ward: b.place ? b.place.ward : '', dept: b.place ? b.place.dept : '', deliverSkip: {}
     };
   }
   function touch() { S.draft.clicks++; S.draft.dirty = true; }
@@ -1047,7 +1053,7 @@ var CLIENT_VERSION_ = '1.48.1'; // v1.37.2：版本隨網頁程式碼發佈（�
     var d = S.draft, ls = store(), k = d && draftKey(d.pid); if (!ls || !k || !d.dirty || d.resume) return;
     var o = { v: 1, ts: Date.now(), openTs: d.openTs, clicks: d.clicks, idemKey: d.idemKey, results: {}, commits: Object.keys(d.commits), deliverSkip: Object.keys(d.deliverSkip), refer: (d.refer || []).map(function (r) { return { to_role: r.to_role, reason: r.reason }; }), elements: {} };
     DRAFT_KEEP.forEach(function (f) { o[f] = d[f]; });
-    Object.keys(d.results).forEach(function (x) { var r = d.results[x]; if (r.tb_result) o.results[x] = { learner_id: r.learner_id, item_id: r.item_id, variant_id: r.variant_id, tb_result: r.tb_result, tb_mode: r.tb_mode, barrier: r.barrier || '', direct: r.direct }; });
+    Object.keys(d.results).forEach(function (x) { var r = d.results[x]; if (r.tb_result) o.results[x] = { learner_id: r.learner_id, item_id: r.item_id, variant_id: r.variant_id, tb_result: r.tb_result, tb_mode: r.tb_mode, barrier: r.barrier || '', fail_reason: r.fail_reason || '', direct: r.direct }; });
     Object.keys(d.elements).forEach(function (x) { var v = d.elements[x]; o.elements[x] = v && typeof v === 'object' ? String(v.value) : String(v); });
     try { ls.setItem(k, JSON.stringify(o)); } catch (e) { /* 儲存空間不可用時不影響送出 */ }
   }
@@ -1144,7 +1150,8 @@ var CLIENT_VERSION_ = '1.48.1'; // v1.37.2：版本隨網頁程式碼發佈（�
     };
     // 床邊每次點選都會重繪：對話串 60 秒內用快取，送出、回覆、收回時才重取
     if (S.thread && S.thread.person_id === pid && Date.now() - (S.threadAt || 0) < 60000) draw(S.thread);
-    else api('msg.list', { personId: pid }).then(function (d) { S.thread = d; S.threadAt = Date.now(); draw(d); }).catch(function (e) { fail(e, list); });
+    // v1.49.0 CT-F-01：對話串延後 1.2 秒再取，讓病人包先回來（首屏只等一個請求）
+    else { list.appendChild(h('p', { cls: 'muted', text: '對話串讀取中…' })); setTimeout(function () { if (!document.body.contains(list)) return; api('msg.list', { personId: pid }).then(function (d) { S.thread = d; S.threadAt = Date.now(); draw(d); }).catch(function (e) { fail(e, list); }); }, 1200); }
     return box;
   }
   /** 從照護物件就地留言：帶引用並捲到對話串 */
@@ -1300,10 +1307,11 @@ var CLIENT_VERSION_ = '1.48.1'; // v1.37.2：版本隨網頁程式碼發佈（�
       d.ack.length < 4 ? h('button', { cls: 'btn quiet', type: 'button', text: '四段都看過了', on: { click: function () { ['S', 'B', 'A', 'R'].forEach(function (k) { if (!acked(k)) d.ack.push(k); }); touch(); d.ackSeconds = Math.round((Date.now() - d.ackStart) / 1000); if ((b.messages_for_me || []).length) api('msg.read', { personId: b.person.person_id }).then(pollInbox).catch(function () {}); renderPatient($('app')); } } }) : null,
       // D49：承接第五段「給我或本職類的留言」，未讀與需回覆者列最上
       (b.messages_for_me || []).length ? h('div', { cls: 'msg-for-me', role: 'region', 'aria-label': '給我的留言' }, h('h3', { text: '給我或本職類的留言（' + b.messages_for_me.length + '）' }), h('ul', null, b.messages_for_me.map(function (m) { return h('li', null, h('span', { cls: 'chip ' + (m.need_reply ? 'warn' : '') , text: m.type + (m.taken ? '・' + m.taken : (m.need_reply ? '・待回' : '')) }), ' ' + m.from + '：' + m.text + (m.ref ? '（' + (m.ref.label || m.ref.key) + '）' : '')); })), h('p', { cls: 'hint', text: '需回覆者請在側欄對話串回覆；送出時會再提醒。' })) : null,
+residualAckBlock(b, d),
 foldDone(d.ack.length >= 4, '承接（四段已確認，展開重看）',       h('div', { cls: 'sbar' },
         row('S', '狀況', h('div', { text: H.S.diseases.join('、') + '｜' + H.S.setting + '｜' + H.S.stage + (H.S.last ? '｜上次 ' + H.S.last.date + ' ' + H.S.last.role + ' ' + H.S.last.name : '') })),
         row('B', '掌握與面向', h('div', null, h('div', { text: '未知 ' + m[0] + '｜知道 ' + m[1] + '｜會做 ' + m[2] + '｜持續做到 ' + m[3] }), H.B.lens.length ? h('div', { cls: 'muted', text: '面向涵蓋：' + H.B.lens.map(function (x) { return x.role + ' ' + x.n; }).join('、') }) : null)),
-        row('A', '上次結果與承諾', h('div', null, H.A.fails.length ? h('div', null, h('b', { text: '未通過或需提示：' }), li(H.A.fails.map(function (f) { return f.title + '（' + f.result + '）'; }))) : null, h('div', null, h('b', { text: '上次承諾：' }), li(H.A.commits)), H.A.conflicts.length ? h('div', { cls: 'alert mid', text: '待裁決：' + H.A.conflicts.join('；') }) : null, H.A.note ? h('div', { text: '給下一位：「' + H.A.note + '」' }) : null, H.A.suspect.length ? h('div', { cls: 'muted', text: '疑似疾病待確認：' + H.A.suspect.map(dzName).join('、') }) : null)),
+        row('A', '上次結果與承諾', h('div', null, H.A.fails.length ? h('div', null, h('b', { text: '未通過或需提示：' }), li(H.A.fails.map(function (f) { return f.title + '（' + f.result + (f.reason ? '｜原因：' + f.reason : '') + (f.role ? '｜' + f.role : '') + '）'; }))) : null, h('div', null, h('b', { text: '上次承諾：' }), li(H.A.commits)), H.A.conflicts.length ? h('div', { cls: 'alert mid', text: '待裁決：' + H.A.conflicts.join('；') }) : null, H.A.note ? h('div', { text: '給下一位：「' + H.A.note + '」' }) : null, H.A.suspect.length ? h('div', { cls: 'muted', text: '疑似疾病待確認：' + H.A.suspect.map(dzName).join('、') }) : null)),
         row('R', '建議', h('div', null, li(H.R.focus), H.R.others.length ? h('div', { cls: 'muted', text: '其他職類待談：' + H.R.others.join('、') }) : null, H.R.referrals.length ? h('div', { cls: 'muted', text: '待轉介：' + H.R.referrals.join('、') }) : null, h('div', { cls: 'muted', text: '待教 ' + H.R.backlog.total + ' 項，依目前上限約需 ' + H.R.backlog.est_encounters + ' 次' }))))));
   }
   /** 第 72 章 R2：病房、科別只能由院方清單選；清單空白時不顯示 */
@@ -1342,7 +1350,9 @@ foldDone(d.ack.length >= 4, '承接（四段已確認，展開重看）',       
     s.appendChild(h('div', { cls: 'field' }, h('span', { cls: 'lab', text: '可用時間' }), seg(S.info.enums.TIME, d.time, function (v) { set('time', v); }, '', '時間')));
     s.appendChild(h('div', { cls: 'field' }, h('span', { cls: 'lab', text: '想知道多少' }), seg(S.info.enums.CURIOSITY, d.curiosity, function (v) { set('curiosity', v); }, '', '求知慾'), h('div', { cls: 'hint', text: '安全相關內容不會因此減少。' })));
     var conf = b.diseases.filter(function (x) { return x.status === '已確認' && x.level !== '共病標記'; });
-    if (conf.length > 1) s.appendChild(h('div', { cls: 'field' }, h('span', { cls: 'lab', text: '這次主要問題' }), seg(conf.map(function (x) { return { v: x.id, t: x.name }; }), d.primary, function (v) { set('primary', v); }, '', '主要問題')));
+    if (conf.length > 1) s.appendChild(h('div', { cls: 'field' }, h('span', { cls: 'lab', text: '這次主要問題' }), seg(conf.map(function (x) { return { v: x.id, t: x.name }; }), d.primary, function (v) { set('primary', v); }, '', '主要問題'),
+      // v1.49.0 CT-C-01：選了看得出效果
+      d.primary ? h('div', { cls: 'hint', text: b.queue.some(function (q) { return (q.reasons || []).indexOf('本次主要問題') >= 0; }) ? '焦點卡標「本次主要問題」者因此排前。' : '這個病目前沒有您職類的待教項目，焦點不變。' }) : null));
     var topics = uniqTopics(b);
     if (topics.length) s.appendChild(h('div', { cls: 'field' }, h('span', { cls: 'lab', text: '今天最想談（選填）' }), seg(topics, d.wanted, function (v) { set('wanted', d.wanted === v ? '' : v); }, '', '最想談')));
     // v1.30.0 X09：資料未知而保留之個別化卡（醫事端先核實清單；不給病人看）
@@ -1398,6 +1408,7 @@ foldDone(d.ack.length >= 4, '承接（四段已確認，展開重看）',       
     var tag = q.direct ? '直接教回' : q.cat;
     card.appendChild(h('div', { cls: 'head' }, ladder(q.current_level !== undefined ? q.current_level : 0, q.target, q.teach_level), h('div', { cls: 'core', text: q.item_id === 'HELP' ? q.title : q.core }),
       h('span', { cls: 'chip ' + (q.safety ? 'risk' : (['新', '升階', '差額'].indexOf(q.cat) >= 0 ? 'new' : 'ok')), text: tag + '：教到「' + (LV[q.teach_level] || ('L' + q.teach_level)) + '」' })));
+    if (q.highrisk) card.appendChild(h('p', { cls: 'alert info', role: 'note', text: '高風險用藥首次衛教：不佔本次上限。' }));
     if (q.pilot) card.appendChild(h('p', { cls: 'alert mid', text: '試行內容（AI 依 DynaMed／Lexidrug 草擬，待團隊簽核）：請確認正確且適用這位病人後再教；不適用請跳過並於交班留言回報。' }));
     card.appendChild(h('div', { cls: 'why', 'data-more': '1', text: [q.learner, q.grade].concat(q.reasons || []).filter(Boolean).join('｜') }));
     if (q.helps && q.helps.length >= 2) card.appendChild(h('div', { cls: 'muted', 'data-helps': '1', 'data-more': '1', text: '一次衛教可協助：' + q.helps.map(function (x) { return x.name; }).join('、') + '（各疾病特有內容仍須另確認）' }));
@@ -1439,6 +1450,8 @@ foldDone(d.ack.length >= 4, '承接（四段已確認，展開重看）',       
     // UX11-14：溝通有困難時每張卡都可改用示範（Show-me）教回，並提示可請在場照顧者協助
     var commHard = d.communication && d.communication !== '無困難';
     if (q.tb_mode === '示範' || commHard) card.appendChild(h('div', { cls: 'field' }, h('span', { cls: 'lab', text: '教回方式' }), seg(S.info.enums.TB_MODE, r.tb_mode, function (v) { r.tb_mode = v; renderPatient($('app')); }, '', '教回方式'), commHard && q.tb_mode !== '示範' ? h('span', { cls: 'hint', text: '溝通：' + d.communication + '。無法口述時可改請病人示範或指認，或由在場照顧者協助回答。' }) : null));
+    // v1.49.0 CT-A-04：沒通過的原因必選，下一位才知道要換什麼方法
+    if (r.tb_result === '未通過' || r.tb_result === '提示後通過') card.appendChild(h('div', { cls: 'field fail-reason' }, h('span', { cls: 'lab', text: '沒通過的原因（必選）' }), seg(S.info.enums.TB_FAIL || [], r.fail_reason, function (v) { r.fail_reason = v; touch(); renderPatient($('app')); renderSubmitBar(S.b, d); }, '', '沒通過的原因')));
     if (r.tb_result === '未通過' || r.tb_result === '提示後通過') card.appendChild(h('div', { cls: 'field' }, h('span', { cls: 'lab', text: '障礙（選填）' }), seg(S.info.enums.BARRIER, r.barrier, function (v) { r.barrier = v; renderPatient($('app')); }, '', '障礙')));
     if (q.variant && q.variant.commit && r.tb_result && r.tb_result !== '未處理') {
       var on = d.commits[k] !== undefined;
@@ -1492,7 +1505,9 @@ foldDone(d.ack.length >= 4, '承接（四段已確認，展開重看）',       
       h('div', { cls: 'hint', text: d.certainty === '最後一次' ? '最後一次：請選交班、轉介或結案；出院時承接包會自動交給下一位。' : '選一項；交班與轉介的對象在下方或側欄設定。' })));
     if (d.continuity === '下次見面') s.appendChild(apptForm(b, d));
     if (b.zero_teach) s.appendChild(h('button', { cls: 'btn quiet', type: 'button', text: '本次只做評估或轉介', on: { click: function () { b.queue.concat(d.added).forEach(function (q) { var r = d.results[q.learner_id + '|' + q.item_id]; if (r && !r.tb_result) r.tb_result = '未處理'; }); d.zeroTeach = true; touch(); renderPatient($('app')); } } }));
-    s.appendChild(h('div', { cls: 'field' }, h('span', { cls: 'lab', text: '下次建議職類（選填）' }), seg(S.info.roles.map(function (r) { return { v: r.id, t: r.name }; }), d.nextRoles, function (v) { var i = d.nextRoles.indexOf(v); if (i >= 0) d.nextRoles.splice(i, 1); else d.nextRoles.push(v); renderPatient($('app')); }, '', '下次職類')));
+    var mwb = medWrapBlock(b, d); if (mwb) s.appendChild(mwb);
+    s.appendChild(residualForm(b, d));
+    s.appendChild(h('div', { cls: 'field' }, h('span', { cls: 'lab', text: '下次建議職類（' + (d.continuity === '交班' ? '必選' : '選填') + '）' }), seg(S.info.roles.map(function (r) { return { v: r.id, t: r.name }; }), d.nextRoles, function (v) { var i = d.nextRoles.indexOf(v); if (i >= 0) d.nextRoles.splice(i, 1); else d.nextRoles.push(v); renderPatient($('app')); }, '', '下次職類')));
     // v1.36.0 A73-28：常用交接句一鍵帶入，仍可改寫（選填）
     var note = h('input', { type: 'text', id: 'nnote', maxlength: '80', value: d.nextNote, list: 'nnote-list', on: { input: function () { d.nextNote = note.value; } } });
     var NOTE_PICKS = ['生存必需還沒教回，請先問教回問句', '病人想多了解用藥，請藥師接續', '照顧者下次才會在場，請對照顧者再講一次', '已約回診，請確認病人帶藥袋', '病人很累，今天只講了求助'];
@@ -1506,16 +1521,108 @@ foldDone(d.ack.length >= 4, '承接（四段已確認，展開重看）',       
     s.appendChild(notDone);
     return s;
   }
+  /* ---------- v1.49.0 殘存問題（施工建議書 CT-A-01／A-02；專案負責人 2026-12-09 裁決） ---------- */
+  function quickEssential(q) { return q.item_id === 'HELP' || /^HELP/.test(q.item_id) || q.safety || q.highrisk || q.grade === '生存必需'; }
+  function quickApply(b, d) {
+    d.quickAuto = d.quickAuto || {};
+    b.queue.forEach(function (q) { if (quickEssential(q)) return; var k = q.learner_id + '|' + q.item_id, r = d.results[k]; if (!r || !r.tb_result) { d.results[k] = { learner_id: q.learner_id, item_id: q.item_id, variant_id: q.variant ? q.variant.id : '', tb_result: '未處理', tb_mode: q.tb_mode || '口述' }; d.quickAuto[k] = 1; } });
+    if (Object.keys(d.quickAuto).length && !d.overrideReason) { d.overrideReason = '時間不足'; d.quickOverride = true; }
+  }
+  function quickToggle(b, d, on) {
+    d.quick = on;
+    if (!on) { Object.keys(d.quickAuto || {}).forEach(function (k) { if (d.results[k] && d.results[k].tb_result === '未處理') delete d.results[k]; }); d.quickAuto = {}; if (d.quickOverride) { d.overrideReason = ''; d.quickOverride = false; } }
+  }
+  function medCheckNeeded(b, d) {
+    if (!b.verify_meds) return false;
+    var held = {}; (b.held || []).forEach(function (x) { held[x.item_id] = 1; });
+    return Object.keys(d.results).some(function (k) { var r = d.results[k]; return held[r.item_id] && r.tb_result && r.tb_result !== '未處理'; });
+  }
+  /** v1.49.0 CT-A-06／B-02：收尾的用藥兩件事——未核對的處理、本次未談的藥 */
+  function medWrapBlock(b, d) {
+    var box = h('div', { cls: 'med-wrap' });
+    if (medCheckNeeded(b, d)) box.appendChild(h('label', { cls: 'chk med-unverified' }, h('input', { type: 'checkbox', checked: !!d.medUnverified, on: { change: function (e) { d.medUnverified = e.target.checked; touch(); renderSubmitBar(b, d); } } }), '用藥清單逾期或本次有換藥，今天無法核對：先教共通安全句（送出後自動留給藥師，期限 3 天）'));
+    var U = b.meds_untalked || [];
+    if (U.length) box.appendChild(h('p', { cls: 'hint meds-untalked', text: '本次未談的藥：' + U.map(function (x) { return (x.names.join('、') || x.med_class) + (x.high_risk ? '（高風險）' : ''); }).join('；') + '。下次接觸會優先排入；高風險類別首次衛教不佔本次上限。' }));
+    return box.children.length ? box : null;
+  }
+  function residualsDone(b, d) {
+    var R = b.residuals || []; if (!R.length) return true;
+    return R.every(function (x) { var a = (d.resAck || {})[x.id]; return a && a.action && (a.action !== '已解決' || a.note) && (a.action !== '轉交' || a.to_role); });
+  }
+  function needNext(d) {
+    var f = Object.keys(d.results).some(function (k) { var r = d.results[k]; return r.tb_result === '未通過' || r.tb_result === '提示後通過'; });
+    return f || (d.residuals || []).length > 0;
+  }
+  /** 承接：上一位留下的問題逐筆處置；非主責職類只能「續追」 */
+  function residualAckBlock(b, d) {
+    var R = b.residuals || []; if (!R.length) return null;
+    d.resAck = d.resAck || {};
+    var box = h('div', { cls: 'residual-ack', role: 'region', 'aria-label': '上一位留下的問題' }, h('h3', { text: '上一位留下的問題（' + R.length + '）：每筆都要選一個處置' }));
+    R.forEach(function (x) {
+      var a = d.resAck[x.id] || {};
+      var opts = x.mine ? ['續追', '已解決', '轉交', '不適用'] : ['續追'];
+      var head = '［' + x.kind + (x.severity === '需當天處理' ? '｜需當天處理' : '') + '］' + (x.target_name ? x.target_name + '：' : '') + x.note;
+      var meta = '主責 ' + x.owner_name + '｜期限 ' + (x.due || '未定') + (x.overdue ? '（逾期 ' + x.overdue + ' 天）' : '') + '｜' + x.from_role + ' ' + x.from_date + ' 留下' + (x.pcne_p ? '｜' + x.pcne_p + (x.pcne_c ? '、' + x.pcne_c : '') : '') + (x.last_ack ? '｜最近：' + x.last_ack.role + ' ' + x.last_ack.date + ' ' + x.last_ack.action : '');
+      var row = h('div', { cls: 'res-row' + (a.action ? ' acked' : '') + (x.overdue ? ' overdue' : '') }, h('div', { cls: 't', text: head }), h('div', { cls: 'muted', text: meta }),
+        seg(opts, a.action, function (v) { d.resAck[x.id] = { action: v, note: a.note || '', to_role: a.to_role || '' }; touch(); renderPatient($('app')); renderSubmitBar(b, d); }, '', '問題處置'),
+        x.mine ? null : h('div', { cls: 'hint', text: '這筆由' + x.owner_name + '主責；您選「續追」表示已讀，仍由主責處理。' }));
+      if (a.action === '已解決' || a.action === '不適用') {
+        var inp = h('input', { type: 'text', maxlength: '40', value: a.note || '', 'aria-label': '處置結果', placeholder: a.action === '已解決' ? '結果（必填，40 字內）' : '原因（選填）', on: { input: function () { d.resAck[x.id].note = inp.value.trim(); renderSubmitBar(b, d); } } });
+        row.appendChild(inp);
+      }
+      if (a.action === '轉交') row.appendChild(seg(S.info.roles.filter(function (r) { return r.id !== x.owner; }).map(function (r) { return { v: r.id, t: r.name }; }), a.to_role, function (v) { d.resAck[x.id].to_role = v; renderPatient($('app')); renderSubmitBar(b, d); }, '', '轉交職類'));
+      box.appendChild(row);
+    });
+    return box;
+  }
+  /** 收尾：留給下一位的問題（0–3 筆；有主責、期限、PCNE 主碼） */
+  function residualForm(b, d) {
+    d.residuals = d.residuals || [];
+    var E = S.info.enums, box = h('div', { cls: 'field residual-form' }, h('span', { cls: 'lab', text: '留給下一位的問題（' + d.residuals.length + '／3，選填）' }),
+      h('div', { cls: 'hint', text: '還沒解決、需要人接手的事才寫；會進入主責職類的待辦，下一位承接時一定要處置。' }));
+    d.residuals.forEach(function (r, i) {
+      var med = r.kind === '用藥相關' || r.kind === '疑似藥物不良反應';
+      var card = h('div', { cls: 'res-new' }, h('div', { cls: 'inline' }, h('b', { text: '第 ' + (i + 1) + ' 筆' }), h('button', { cls: 'btn quiet', type: 'button', text: '刪除', on: { click: function () { d.residuals.splice(i, 1); touch(); renderPatient($('app')); renderSubmitBar(b, d); } } })));
+      card.appendChild(h('div', { cls: 'field' }, h('span', { cls: 'lab', text: '類型' }), seg(E.RESIDUAL_KIND, r.kind, function (v) { r.kind = v; if (v === '疑似藥物不良反應' && !r.pcne_p) r.pcne_p = 'P2 治療安全'; touch(); renderPatient($('app')); renderSubmitBar(b, d); }, '', '問題類型')));
+      if (r.kind === '疑似藥物不良反應') card.appendChild(h('p', { cls: 'alert mid', role: 'note', text: '本系統不取代院內藥物不良反應通報：請依院內流程通報，並在這裡留下追蹤。需當天處理者請直接電話聯絡主責。' }));
+      if (med && b.meds.length) {
+        var sel = h('select', { 'aria-label': '相關藥品', on: { change: function () { r.target = sel.value; } } }, [h('option', { value: '', text: '相關藥品（選填）' })].concat(b.meds.map(function (m) { return h('option', { value: m.med_id, text: m.name, selected: m.med_id === r.target }); })));
+        card.appendChild(sel);
+      }
+      var nt = h('input', { type: 'text', maxlength: '40', value: r.note || '', 'aria-label': '一句說明', placeholder: '一句說明（必填，40 字內，不寫姓名病歷號）', on: { input: function () { r.note = nt.value.trim(); renderSubmitBar(b, d); } } });
+      card.appendChild(nt);
+      card.appendChild(h('div', { cls: 'field' }, h('span', { cls: 'lab', text: '主責職類' }), seg(S.info.roles.map(function (x) { return { v: x.id, t: x.name }; }), r.owner_role, function (v) { r.owner_role = v; renderPatient($('app')); renderSubmitBar(b, d); }, '', '主責職類')));
+      card.appendChild(h('div', { cls: 'field' }, h('span', { cls: 'lab', text: '期限（天）' }), seg(E.RESIDUAL_DUE_DAYS.map(String), String(r.due_days || 7), function (v) { r.due_days = Number(v); renderPatient($('app')); }, '', '期限'),
+        seg(E.RESIDUAL_SEVERITY, r.severity || '一般', function (v) { r.severity = v; renderPatient($('app')); }, '', '急迫性')));
+      if (med) {
+        card.appendChild(h('div', { cls: 'field' }, h('span', { cls: 'lab', text: '問題類型（PCNE' + (r.kind === '用藥相關' ? '，必選' : '') + '）' }), seg(E.PCNE_P, r.pcne_p, function (v) { r.pcne_p = v; renderPatient($('app')); renderSubmitBar(b, d); }, '', 'PCNE 問題')));
+        card.appendChild(h('div', { cls: 'field' }, h('span', { cls: 'lab', text: '原因類型（PCNE，選填）' }), seg(E.PCNE_C, r.pcne_c, function (v) { r.pcne_c = r.pcne_c === v ? '' : v; renderPatient($('app')); }, '', 'PCNE 原因')));
+      }
+      box.appendChild(card);
+    });
+    if (d.residuals.length < 3) box.appendChild(h('button', { cls: 'btn quiet', type: 'button', text: '＋ 新增一筆', on: { click: function () { d.residuals.push({ kind: '', note: '', owner_role: S.me.acting_role, due_days: 7, severity: '一般', pcne_p: '', pcne_c: '', target: '' }); touch(); renderPatient($('app')); renderSubmitBar(b, d); } } }));
+    return box;
+  }
   function missing(b, d) {
     if (d.notDone) return [];
     var m = [];
     if (d.ack.length < 4) m.push('承接確認');
+    if (!residualsDone(b, d)) m.push('上一位留下的問題');
     if (b.place && b.place.need_ward && !d.ward) m.push('病房');
     if (b.place && b.place.need_dept && !d.dept) m.push('科別');
     b.queue.concat(d.added).forEach(function (q) { var r = d.results[q.learner_id + '|' + q.item_id]; if (!r || !r.tb_result) m.push('教回結果'); });
     if (isChanged(b, d) && !d.overrideReason && !(d.zeroTeach && b.zero_teach)) m.push('改選理由');
     b.pending_commits.forEach(function (c) { if (!d.followups[c.learner_id + '|' + c.item_id]) m.push('承諾追問'); });
     b.elements_bedside.filter(function (e) { return e.mine && e.required && e.due; }).forEach(function (e) { if (d.elements[e.id] === undefined) m.push(e.name); });
+    // v1.49.0 CT-A-03／A-04：沒通過的原因、接續必選、交班或轉介對象、留給下一位的問題要填完
+    var anyFail = false; Object.keys(d.results).forEach(function (k) { var r = d.results[k]; if (r.tb_result === '未通過' || r.tb_result === '提示後通過') { anyFail = true; if (!r.fail_reason) m.push('沒通過的原因'); } });
+    var resN = (d.residuals || []).length;
+    (d.residuals || []).forEach(function (r) { if (!r.kind || !r.note || !r.owner_role || ((r.kind === '用藥相關') && !r.pcne_p)) m.push('留給下一位的問題未填完'); });
+    // v1.49.0 CT-A-06：教了「先核實」中的藥物類別卡，須先核對或勾「今天無法核對」
+    if (medCheckNeeded(b, d) && !d.medUnverified) m.push('用藥核對（或勾今天無法核對）');
+    if ((anyFail || resN || (medCheckNeeded(b, d) && d.medUnverified)) && !d.continuity) m.push('接下來');
+    if (d.continuity === '交班' && !(d.nextRoles || []).length) m.push('交給哪個職類');
+    if (d.continuity === '轉介' && !(d.refer || []).length) m.push('轉介職類');
     return m.filter(function (x, i) { return m.indexOf(x) === i; });
   }
   /** v1.46.0 D14：尚缺清單可點，跳到第一張未登錄教回結果的卡 */
@@ -1550,7 +1657,11 @@ foldDone(d.ack.length >= 4, '承接（四段已確認，展開重看）',       
       results: d.notDone ? [] : results, commits: Object.keys(d.commits).map(function (k) { return d.commits[k]; }),
       overrideReason: d.overrideReason, nextNote: d.nextNote, nextRoles: d.nextRoles, refer: d.refer, medChanges: d.medChanges || [],
       certainty: d.certainty, continuity: d.continuity, bed: d.bed, ward: d.ward || '', dept: d.dept || '', deliverSkip: Object.keys(d.deliverSkip),
-      nextAppt: d.continuity === '下次見面' && d.nextAppt && d.nextAppt.date ? d.nextAppt : null
+      nextAppt: d.continuity === '下次見面' && d.nextAppt && d.nextAppt.date ? d.nextAppt : null,
+      // v1.49.0 CT-A-01／A-02：處置上一位的問題、留給下一位的問題
+      residualAcks: Object.keys(d.resAck || {}).map(function (k) { var a = d.resAck[k]; return { id: k, action: a.action, note: a.note || '', to_role: a.to_role || '' }; }),
+      residuals: (d.residuals || []).filter(function (r) { return r.kind; }),
+      medUnverified: !!d.medUnverified, quick: !!d.quick
     };
     api('submitEncounter', payload, { idemKey: d.idemKey }).then(function (r) {
       d.dirty = false; dropDraft(d.pid); S.medDraft = null;
@@ -2066,6 +2177,18 @@ foldDone(d.ack.length >= 4, '承接（四段已確認，展開重看）',       
 
   /* ---------- 成效儀表板 ---------- */
   var DV = { view: '群體', disease: '', role: '', medClass: '', from: '', to: '', stratum: '', practice: false };
+  function residualPanel(D) {
+    var R = D.residual, pct = function (v) { return v === null || v === undefined ? '樣本不足' : v + '%'; };
+    var box = h('section', { cls: 'panel residual-dash', 'aria-labelledby': 'rd-h' }, h('h2', { id: 'rd-h', text: '留給下一位的問題（' + D.period.label + '）' }));
+    box.appendChild(stackTable(h('table', { cls: 't' }, h('tr', null, h('th', { text: '指標' }), h('th', { cls: 'num', text: '分子' }), h('th', { cls: 'num', text: '分母' }), h('th', { cls: 'num', text: '比率' })),
+      h('tr', null, h('td', { text: '期限內結案率' }), h('td', { cls: 'num', text: String(R.closed_in_due) }), h('td', { cls: 'num', text: String(R.opened) }), h('td', { cls: 'num', text: pct(R.in_due_rate) })),
+      h('tr', null, h('td', { text: '目前未結案（其中逾期）' }), h('td', { cls: 'num', text: R.open_now + '（' + R.overdue_now + '）' }), h('td', { cls: 'num', text: '—' }), h('td', { cls: 'num', text: '—' })),
+      R.mode.map(function (m) { return h('tr', null, h('td', { text: m.mode + '紀錄：有留下問題的接觸' }), h('td', { cls: 'num', text: String(m.with_residual) }), h('td', { cls: 'num', text: String(m.encounters) }), h('td', { cls: 'num', text: pct(m.rate) })); }))));
+    var kv = function (o) { return Object.keys(o).map(function (k) { return k + ' ' + o[k]; }).join('、') || '無'; };
+    box.appendChild(h('p', { cls: 'muted small', text: '類型：' + kv(R.kinds) + '｜PCNE 問題類型：' + kv(R.pcne) + '｜目前主責：' + (R.owners.map(function (x) { return x.role + ' ' + x.n; }).join('、') || '無') }));
+    box.appendChild(h('p', { cls: 'muted small', text: '分子：' + R.defs.num + '。分母：' + R.defs.den + '。' + R.defs.note + '。分母少於 ' + D.masked_min + ' 不顯示比率。' }));
+    return box;
+  }
   function dashboard(app) {
     app.appendChild(h('h1', { text: '照護成效' }));
     var tabs = h('div', { cls: 'tabs', role: 'tablist' });
@@ -2150,6 +2273,8 @@ foldDone(d.ack.length >= 4, '承接（四段已確認，展開重看）',       
     box.appendChild(funnelChart(D.funnel));
     box.appendChild(h('p', { cls: 'muted small den-note', text: '照護鏈分母＝本系統收案的病人（不含歷史補登、不含演練）；上方指標卡的分母寫在各卡「定義與逐月數字」。' }));
     if (D.funnel && D.funnel[0] && D.funnel[0].excluded_new) box.appendChild(h('p', { cls: 'muted small', text: '另有 ' + D.funnel[0].excluded_new + ' 位收案未滿 ' + D.funnel[0].min_days + ' 天，尚未列入照護鏈（避免把剛收案當成流失）。各環節為巢狀計數：每一環只算通過前一環的人。' }));
+    // v1.49.0 CT-A-07／G-03：殘存問題（連貫性）與紀錄模式
+    if (D.residual) box.appendChild(residualPanel(D));
     // v1.36.1 A73-10：非群體頁把公平性、資料可信度、平衡、病人提問收進一個展開區，首屏只留本頁要回答的問題
     var outerBox = box;
     if (DV.view !== '群體') { var more = h('details', { cls: 'dash-more' }, h('summary', { text: '本範圍的公平性、資料可信度與平衡指標（展開）' })); outerBox.appendChild(more); box = more; }
@@ -2886,6 +3011,9 @@ foldDone(d.ack.length >= 4, '承接（四段已確認，展開重看）',       
     switch (key) {
       case 'meds': {
         var mp = medsPanel(b, d); mp.classList.add('look-meds');
+        // v1.49.0 CT-B-03：同一藥物類別 2 項以上只提示，不下臨床判斷；可一鍵留給下一位處理
+        var dupC = {}; b.meds.forEach(function (m) { if (m.med_class) (dupC[m.med_class] = dupC[m.med_class] || []).push(m.name); });
+        Object.keys(dupC).filter(function (c) { return dupC[c].length >= 2; }).forEach(function (c) { mp.insertBefore(h('p', { cls: 'alert mid med-dup', role: 'note' }, '同類藥 ' + dupC[c].length + ' 項：' + dupC[c].join('、') + '。請確認是否為重複或交替使用。', h('button', { cls: 'btn quiet', type: 'button', text: '留給下一位處理', on: { click: function () { if ((d.residuals || []).length >= 3) { toast('最多 3 筆'); return; } d.residuals.push({ kind: '用藥相關', note: '同類藥 ' + dupC[c].length + ' 項並用，待確認', owner_role: 'PH', due_days: 7, severity: '一般', pcne_p: '', pcne_c: '', target: '' }); touch(); renderPatient($('app')); toast('已加到 ③ 留給下一位的問題'); } } })), mp.firstChild); });
         if (S.me.acting_role === 'PH') return mp;
         return h('details', { cls: 'panel look-meds-fold' }, h('summary', { text: '用藥（' + b.meds.length + '）：' + (b.meds.slice(0, 3).map(function (m) { return m.name; }).join('、') || '無') + (b.meds.length > 3 ? '…' : '') }), mp);
       }
@@ -2923,7 +3051,7 @@ foldDone(d.ack.length >= 4, '承接（四段已確認，展開重看）',       
   }
   function flowStatus(b, d) {
     var m = missing(b, d);
-    var s1 = d.ack.length >= 4, s3 = !!(d.continuity || d.notDone);
+    var s1 = d.ack.length >= 4 && residualsDone(b, d), s3 = !!(d.continuity || d.notDone);
     var s2 = s1 && m.filter(function (x) { return x !== '承接確認'; }).length === 0;
     return [s1, s2, s3];
   }
@@ -2968,6 +3096,7 @@ foldDone(d.ack.length >= 4, '承接（四段已確認，展開重看）',       
       h('div', { cls: 'field' }, h('span', { cls: 'lab', text: '溝通' }), seg(S.info.enums.COMMUNICATION, d.communication, function (v) { d.communication = v; touch(); renderPatient($('app')); }, '', '溝通')),
       h('div', { cls: 'field' }, h('span', { cls: 'lab', text: '可用時間' }), seg(S.info.enums.TIME, d.time, function (v) { d.time = v; touch(); recompute(); }, '', '時間')),
       h('div', { cls: 'field' }, h('span', { cls: 'lab', text: '想知道多少' }), seg(S.info.enums.CURIOSITY, d.curiosity, function (v) { d.curiosity = v; touch(); recompute(); }, '', '求知慾'), h('div', { cls: 'hint', text: '安全相關內容不會因此減少。' })));
+    if (d.quick) return s;
     s.appendChild(cond);
     // P-06：「主要問題」與「最想談」合併為一題；主要問題沿用預設（由焦點卡決定）
     var topics = uniqTopics(b);
@@ -2994,13 +3123,15 @@ foldDone(d.ack.length >= 4, '承接（四段已確認，展開重看）',       
     if (b.no_new) s.appendChild(h('p', { cls: 'alert info', text: '本次沒有新項目：做確認、給回饋、回答病人的問題即可。' }));
     if (b.backlog.split_hint) s.appendChild(h('p', { cls: 'alert mid', text: '生存必需待教 ' + b.backlog.by_grade['生存必需'] + ' 項，超過單次上限，建議在 ③ 選「交給其他同仁」或「轉介」分給其他同仁。' }));
     if (b.continuation) s.appendChild(h('p', { cls: 'alert info', role: 'note', text: '延續前一班：' + b.continuation.role + ' ' + String(b.continuation.ts).slice(11, 16) + ' 已完成指導；本班只做確認與新變化' + (b.continuation.skipped ? '（略過 ' + b.continuation.skipped + ' 項前一班已通過者）' : '') + '。' }));
-    var shownQ = b.queue.concat(d.added);
+    var shownQ = d.quick ? b.queue.filter(quickEssential) : b.queue.concat(d.added);
     S._activeCard = (shownQ.filter(function (q) { var r0 = d.results[q.learner_id + '|' + q.item_id]; return !(r0 && r0.tb_result); })[0] || {});
     S._activeCard = S._activeCard.item_id ? S._activeCard.learner_id + '|' + S._activeCard.item_id : '';
     shownQ.forEach(function (q) { s.appendChild(focusCard(q, b, d)); });
+    // v1.49.0 CT-E-04：沒有可教項目時明說原因與可做的事（實測五個職類焦點為零卻只顯示上限）
+    if (!shownQ.length) s.appendChild(h('p', { cls: 'alert info empty-focus', role: 'note', text: '目前沒有您職類可教的已核准項目。可以做評估、回答病人的問題，或在 ③ 轉介；需要的內容可在「說法不一致」或異常通報回報。' }));
     var alts = b.alternatives.filter(function (a) { return !d.added.some(function (x) { return x.item_id === a.item_id && x.learner_id === a.learner_id; }); });
     var proxy = (b.proxy || []).filter(function (q) { return !d.added.some(function (x) { return x.item_id === q.item_id && x.learner_id === q.learner_id; }); });
-    if (alts.length || proxy.length) {
+    if (!d.quick && (alts.length || proxy.length)) {
       var add = h('details', { cls: 'add-more' }, h('summary', { text: '加選其他項目（' + (alts.length + proxy.length) + '）' }));
       if (alts.length) add.appendChild(h('ul', { cls: 'list' }, alts.map(function (a) {
         return h('li', null, ladder(a.current_level, a.target), h('div', { cls: 'main' }, h('div', { cls: 't', text: a.core }), h('div', { cls: 'muted', text: a.grade + '｜' + a.cat + (a.reasons.length ? '｜' + a.reasons.join('、') : '') })),
@@ -3010,7 +3141,7 @@ foldDone(d.ack.length >= 4, '承接（四段已確認，展開重看）',       
       if (proxy.length) add.appendChild(h('div', { cls: 'inline' }, h('span', { cls: 'lab', text: '可代講（只到「知道」，送出後自動轉介主責職類）' }), proxy.map(function (q) { return h('button', { cls: 'btn quiet', type: 'button', text: '代講：' + q.core, on: { click: function () { d.added.push(q); touch(); renderPatient($('app')); } } }); })));
       s.appendChild(add);
     }
-    if (isChanged(b, d)) s.appendChild(h('div', { cls: 'field' }, h('span', { cls: 'lab', text: '您改選了系統建議，請點理由' }), seg(S.info.enums.OVERRIDE, d.overrideReason, function (v) { d.overrideReason = v; renderPatient($('app')); }, '', '改選理由')));
+    if (isChanged(b, d) && !d.quickOverride) s.appendChild(h('div', { cls: 'field' }, h('span', { cls: 'lab', text: '您改選了系統建議，請點理由' }), seg(S.info.enums.OVERRIDE, d.overrideReason, function (v) { d.overrideReason = v; renderPatient($('app')); }, '', '改選理由')));
     return s;
   }
   /** P-04：單一「接下來」──取代「還會再見到嗎」「接續安排」「下次建議職類」「轉介勾選」「交班」五處；送出欄位不變（前端對映） */
@@ -3021,10 +3152,10 @@ foldDone(d.ack.length >= 4, '承接（四段已確認，展開重看）',       
     var cur = nextKey(d);
     s.appendChild(h('div', { cls: 'field next-one' }, h('span', { cls: 'lab', text: '接下來' }),
       seg(Object.keys(NEXT_MAP), cur, function (v) { if (cur === v) { d.continuity = ''; } else { d.continuity = NEXT_MAP[v].continuity; d.certainty = NEXT_MAP[v].certainty; } touch(); recompute(); renderPatient($('app')); }, '', '接下來'),
-      h('div', { cls: 'hint', text: cur ? '' : '選一項；沒選也能送出。系統目前以「' + (d.certainty || b.certainty || '不確定') + '」決定單張要交付多少。' })));
+      h('div', { cls: 'hint', text: cur ? '' : (needNext(d) ? '有未通過的項目或留給下一位的問題，請選一項。' : '選一項；沒選也能送出。') + '系統目前以「' + (d.certainty || b.certainty || '不確定') + '」決定單張要交付多少。' })));
     if (cur === '我會再見') s.appendChild(apptForm(b, d));
     if (cur === '交給其他同仁') {
-      s.appendChild(h('div', { cls: 'field' }, h('span', { cls: 'lab', text: '交給哪個職類（選填）' }), seg(S.info.roles.map(function (r) { return { v: r.id, t: r.name }; }), d.nextRoles, function (v) { var i = d.nextRoles.indexOf(v); if (i >= 0) d.nextRoles.splice(i, 1); else d.nextRoles.push(v); renderPatient($('app')); }, '', '下次職類')));
+      s.appendChild(h('div', { cls: 'field' }, h('span', { cls: 'lab', text: '交給哪個職類（必選）' }), seg(S.info.roles.map(function (r) { return { v: r.id, t: r.name }; }), d.nextRoles, function (v) { var i = d.nextRoles.indexOf(v); if (i >= 0) d.nextRoles.splice(i, 1); else d.nextRoles.push(v); renderPatient($('app')); }, '', '下次職類')));
       s.appendChild(handoffForm(b));
     }
     if (cur === '轉介') {
@@ -3046,9 +3177,11 @@ foldDone(d.ack.length >= 4, '承接（四段已確認，展開重看）',       
       });
       s.appendChild(pv);
     }
+    var mwb = medWrapBlock(b, d); if (mwb) s.appendChild(mwb);
+    s.appendChild(residualForm(b, d));
     var note = h('input', { type: 'text', id: 'nnote', maxlength: '80', value: d.nextNote, list: 'nnote-list', on: { input: function () { d.nextNote = note.value; } } });
     var NOTE_PICKS = ['生存必需還沒教回，請先問教回問句', '病人想多了解用藥，請藥師接續', '照顧者下次才會在場，請對照顧者再講一次', '已約回診，請確認病人帶藥袋', '病人很累，今天只講了求助'];
-    s.appendChild(h('div', { cls: 'field' }, h('label', { for: 'nnote', text: '給下一位的一句話（選填）' }), note, h('datalist', { id: 'nnote-list' }, NOTE_PICKS.map(function (x) { return h('option', { value: x }); }))));
+    s.appendChild(h('div', { cls: 'field' }, h('label', { for: 'nnote', text: '給下一位的一句話（選填，補充用；要人處理的請用上方「留給下一位的問題」）' }), note, h('datalist', { id: 'nnote-list' }, NOTE_PICKS.map(function (x) { return h('option', { value: x }); }))));
     if (b.zero_teach) s.appendChild(h('button', { cls: 'btn quiet', type: 'button', text: '本次只做評估或轉介', on: { click: function () { b.queue.concat(d.added).forEach(function (q) { var r = d.results[q.learner_id + '|' + q.item_id]; if (r && !r.tb_result) r.tb_result = '未處理'; }); d.zeroTeach = true; touch(); renderPatient($('app')); } } }));
     s.appendChild(h('details', { cls: 'not-done', open: d.notDone ? true : null }, h('summary', { text: '今天無法進行？' }), seg(S.info.enums.NOT_DONE, d.notDone, function (v) { d.notDone = d.notDone === v ? '' : v; renderPatient($('app')); renderSubmitBar(b, d); }, '', '未能進行'), h('div', { cls: 'hint', text: '選了就只記錄這次未能進行，不算教學未通過，下次排序不受影響。' })));
     return s;
@@ -3118,18 +3251,25 @@ foldDone(d.ack.length >= 4, '承接（四段已確認，展開重看）',       
       h('button', { cls: 'btn', type: 'button', text: '繼續上次', on: { click: function () { S.draft = restoreDraft(b, d.resume); recompute(); renderPatient($('app')); } } }),
       h('button', { cls: 'btn quiet', type: 'button', text: '重新開始', on: { click: function () { dropDraft(b.person.person_id); delete d.resume; renderPatient($('app')); } } })));
     if (d.restored) app.appendChild(h('p', { cls: 'alert ' + (d.restored.dropped ? 'mid' : 'info'), role: 'status', text: d.restored.dropped ? '已接續上次的紀錄。名單已由他人更新，' + d.restored.dropped + ' 項不在目前名單上，已略過；其餘保留。' : '已接續上次的紀錄。' }));
+    // v1.49.0 CT-G-01／G-02：快速紀錄（首次接觸、出院、最後一次一律完整）
+    var quickOk = !b.first && b.setting !== '出院' && (d.certainty || b.certainty) !== '最後一次';
+    if (!quickOk && d.quick) quickToggle(b, d, false);
+    app.appendChild(h('div', { cls: 'quick-bar inline' }, quickOk ? h('button', { cls: 'btn ' + (d.quick ? '' : 'quiet'), type: 'button', 'aria-pressed': String(!!d.quick), text: d.quick ? '快速紀錄中（按此回完整紀錄）' : '改用快速紀錄', on: { click: function () { quickToggle(b, d, !d.quick); touch(); renderPatient($('app')); } } }) : null,
+      h('span', { cls: 'hint', text: quickOk ? (d.quick ? '只留：上一位的問題、安全與生存必需教回、留給下一位的問題、接下來。其餘本次不教，下次排入。' : '門診趕時間可用；安全與生存必需不會減少。') : '首次接觸、出院與最後一次一律完整紀錄。' })));
+    if (d.quick) quickApply(b, d);
     app.appendChild(stepper(b, d));
-    var ackDone = d.ack.length >= 4, st = flowStatus(b, d);
+    var ackDone = d.ack.length >= 4 && residualsDone(b, d), st = flowStatus(b, d);
     var sec = function (n, title, sub) { return h('section', { cls: 'flow-step' + (st[n - 1] ? ' done' : ''), id: 'flow-' + n, 'aria-labelledby': 'flow-h' + n }, h('h2', { id: 'flow-h' + n, text: title }), sub ? h('p', { cls: 'muted flow-sub', text: sub } ) : null); };
     var s1 = sec(1, '① 看', '先看這些，再到床邊。'); app.appendChild(s1);
     flowOrder(S.me.acting_role).forEach(function (k) { var n = lookBlock(k, b, d); if (n) s1.appendChild(n); });
     if (b.handover) s1.appendChild(stepHandover('', b, d));
-    var s2 = sec(2, '② 問與教', ackDone ? '' : '先在 ① 按「四段都看過了」才能開始。'); app.appendChild(s2);
+    else if ((b.residuals || []).length) s1.appendChild(residualAckBlock(b, d));
+    var s2 = sec(2, '② 問與教', ackDone ? '' : '先在 ① 按「四段都看過了」' + ((b.residuals || []).length ? '並處置上一位留下的問題' : '') + '才能開始。'); app.appendChild(s2);
     s2.appendChild(assessV2(b, d, !ackDone));
     s2.appendChild(focusV2(b, d, !ackDone));
     var s3 = sec(3, '③ 交付與收尾'); app.appendChild(s3);
     s3.appendChild(wrapV2(b, d, !ackDone));
-    app.appendChild(drawerV2(b, d));
+    if (!d.quick) app.appendChild(drawerV2(b, d));
     renderSubmitBar(b, d);
     saveDraft();
   }

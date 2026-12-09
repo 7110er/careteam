@@ -660,3 +660,26 @@ article.focus.flash { outline: 3px solid var(--warn, #b26a00); outline-offset: 2
 .med-sug .chip-btn { margin: 0 .2em; }
 .med-sug .chip-btn.warn { border-color: #b3261e; }
 .med-sug-confirm { display: block; margin: .3em 0; }
+
+/* v1.49.0 殘存問題（承接逐筆處置、收尾留下問題） */
+.residual-ack { border: 2px solid var(--amber); border-radius: var(--r-md); padding: 10px 12px; margin: 10px 0; background: var(--amber-soft); }
+.residual-ack h3 { margin: 0 0 6px; font-size: var(--t-md); }
+.res-row { border-top: 1px solid var(--line); padding: 8px 0; display: grid; gap: 4px; }
+.res-row:first-of-type { border-top: 0; }
+.res-row.overdue .t::after { content: '（已逾期）'; color: var(--red); font-weight: 700; }
+.res-row.acked { opacity: .9; }
+.res-row input[type=text], .res-new input[type=text] { width: 100%; max-width: 36em; min-height: 44px; }
+.residual-form .res-new { border: 1px solid var(--line); border-radius: var(--r-md); padding: 8px 10px; margin: 6px 0; display: grid; gap: 6px; }
+.residual-form select { min-height: 44px; max-width: 24em; }
+.fail-reason .lab { color: var(--red); }
+.empty-focus { margin-top: 8px; }
+/* v1.49.0 快速紀錄、骨架、儀表板殘存問題 */
+.quick-bar { gap: var(--s2, 8px); align-items: center; margin: 6px 0; flex-wrap: wrap; }
+.p-skeleton { min-height: 70vh; display: grid; gap: 12px; align-content: start; }
+.p-skeleton .sk { background: var(--line); border-radius: var(--r-sm); opacity: .5; }
+.p-skeleton .sk-title { height: 40px; width: 40%; }
+.p-skeleton .sk-steps { height: 44px; }
+.p-skeleton .sk-block { height: 160px; }
+@media (prefers-reduced-motion: no-preference) { .p-skeleton .sk { animation: skpulse 1.6s ease-in-out infinite; } @keyframes skpulse { 50% { opacity: .25; } } }
+.med-wrap .chk { min-height: 44px; }
+.residual-dash { margin: 12px 0; }
