@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CareTeam 隱私說明</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--ink:#1b2b3a;--mute:#51606e;--line:#d5dde4;--link:#0b5c8a}
+@media (prefers-color-scheme:dark){:root{--bg:#121a21;--ink:#e6edf3;--mute:#a9b6c1;--line:#33414d;--link:#8cc8ef}}
+body{margin:0;background:var(--bg);color:var(--ink);font:18px/1.75 system-ui,-apple-system,"Noto Sans TC","PingFang TC","Microsoft JhengHei",sans-serif}
+main{max-width:38em;margin:0 auto;padding:32px 20px 56px}
+h1{font-size:30px;line-height:1.35;margin:0 0 8px}
+h2{font-size:21px;line-height:1.4;margin:32px 0 6px;padding-top:20px;border-top:1px solid var(--line)}
+p,ul{margin:0 0 12px}ul{padding-left:1.3em}li{margin:4px 0}
+.m{color:var(--mute);font-size:16px}a{color:var(--link)}
+</style>
+</head>
+<body><main>
+<h1>CareTeam 隱私說明</h1>
+<p class="m">維護：桃醫藥劑科教學組。依 2026 年 12 月 25 日的版本（v1.51.0）寫成</p>
+<p>CareTeam 是院內跨職類照護與衛教工具，只有名單內的同仁可以登入。同仁會在這裡記錄病人的照護資料。</p>
+<h2>目前收了什麼</h2>
+<p>新的紀錄目前只收演練用的假病人。系統裡另有一批 2026 年 11 月補登的過去病人紀錄（疾病、用藥、衛教），目前在畫面上打不開。</p>
+<h2>存哪些病人資料</h2>
+<ul>
+<li><strong>身分：</strong>同仁輸入的稱謂（例如「王女士」）、病歷號末 4 碼、出生年、性別。沒有姓名欄和身分證字號欄。</li>
+<li><strong>病歷號：</strong>開啟或建立病人時輸入的整組病歷號只用來核對，存下來的是換算過的代碼和末 4 碼。</li>
+<li><strong>住院：</strong>病房、床號、科別、住院起訖日。</li>
+<li><strong>照護：</strong>疾病、用藥、檢驗與評估結果、身體狀況、通知醫師和叫急救的經過。</li>
+<li><strong>衛教：</strong>談過什麼、有沒有說對、病人的提問和目標、家屬或照顧者的稱謂、交班留言、下次約定、印過的單張。</li>
+</ul>
+<h2>誰看得到</h2>
+<ul>
+<li>每位登入的同仁都看得到病房清單，上面有稱謂、病歷號末 4 碼、出生年、病房床號、最近的身體狀況、待辦和交班留言。</li>
+<li>要打開一位病人的完整紀錄，得先用整組病歷號和出生年核對，核對後 8 小時內有效。醫師可以直接處理等他回覆的通知。</li>
+<li>系統管理者看得到全部資料。存放資料的試算表只分享給系統管理者的兩個 Google 帳號。</li>
+</ul>
+<h2>放在哪裡，保留多久</h2>
+<p>資料和備份放在教學組 Google 帳號的雲端硬碟，沒有開公開連結。網頁檔放在 GitHub，裡面沒有病人資料；GitHub 會記錄瀏覽者的網路位址。</p>
+<p>照護紀錄只增加、不覆蓋，目前沒有設定自動刪除的期限。</p>
+<h2>病人單張的手機連結</h2>
+<p>掃單張上的 QR 碼就能看，不必登入。看得到醫院名稱、日期、今天談的衛教、談到的藥、什麼時候要就醫、下次約定，和同仁補充的話，沒有姓名和病歷號。</p>
+<p>連結 15 分鐘後失效，之後打不開。系統會記下最近一次被打開的時間。頁面下方兩題回饋只記「是」或「否」，會和那張單張連在一起。</p>
+<h2>同仁的帳號資料</h2>
+<p>用 Google 帳號登入時，Google 會把姓名、電子郵件、大頭照和帳號識別碼交給 CareTeam。我們用電子郵件和帳號識別碼確認您在名單內，不會把 Google 給的姓名和大頭照存下來。</p>
+<p>存下來的有：電子郵件、帳號識別碼、最後登入時間，管理者填寫的姓名、單位和職類，以及操作紀錄（誰、什麼時間、做了什麼）。名單外的帳號嘗試登入，也會留下電子郵件。職類管理員看得到自己職類的同仁名單。</p>
+<h2>系統管理者的授權</h2>
+<p>系統管理者用自己的帳號另外授權 CareTeam：讀寫 CareTeam 自己的試算表、讀取管理者的雲端硬碟（程式只讀藥品手冊那個資料夾）、寄系統通知給管理者自己、定時執行更新和檢查。一般同仁登入時不會被要求這些權限，CareTeam 也讀不到同仁的雲端硬碟和信箱。</p>
+<h2>資料會不會傳出去</h2>
+<p>CareTeam 沒有廣告。程式會把登入憑證送回 Google 驗證，沒有把同仁或病人資料傳給其他公司的功能。</p>
+<h2>瀏覽器裡的暫存</h2>
+<p>登入狀態只存在目前的分頁，關掉分頁就消失；30 分鐘沒有動作會自動登出。還沒送出的答案會暫存在您用的瀏覽器，按登出就清掉。</p>
+<h2>查詢、更正、停用或刪除</h2>
+<p>請寫信到 <a href="mailto:7110er@gmail.com">7110er@gmail.com</a>。同仁帳號停用後就不能登入，操作紀錄仍會保留供稽核。</p>
+</main></body></html>
