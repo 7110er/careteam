@@ -2053,7 +2053,7 @@ foldDone(d.ack.length >= 4, '承接（四段已確認，展開重看）',       
       if (hold.length) s.appendChild(h('p', { text: hold.join('、') + '：' + (T.TX_HOLD || '藥師核對中。先照藥袋吃，有問題打電話。') })); if (D.paper_only) s.appendChild(h('p', { text: T.TX_LIC || '還有幾項提醒，請問藥師或照護人員（院內查詢）。' })); return s;
     }
     function draw() {
-      clear(sheet);
+      clear(sheet); if (S.me.mode !== '正式' || S.me.test_mode) sheet.appendChild(h('p', { cls: 'drill', text: '演練用，不能給真的病人。裡面有還沒簽核的文字。' }));
       sheet.appendChild(h('h1', { text: (D.address === '您的孩子' ? '照顧孩子的' : '') + '今天的照護重點' }));
       sheet.appendChild(h('div', { cls: 'muted', text: [D.hospital, D.date, D.role, D.version !== '一般' ? D.version + '版' : ''].filter(Boolean).join('｜') }));
       // M9 我的進度
@@ -2140,7 +2140,7 @@ foldDone(d.ack.length >= 4, '承接（四段已確認，展開重看）',       
           toast(r.similar_warning ? '已存檔；提醒：與上一張單張相似度偏高' : '已存檔');
           H.saved = true;
           if (r.token) {
-            var url = location.origin + location.pathname.replace(/index\.html$/, '') + 'h.html#' + r.token;
+            var url = location.origin + location.pathname.replace(/index\.html$/, '') + 'h.html' + (S.me.mode !== '正式' || S.me.test_mode ? '?drill=1' : '') + '#' + r.token;
             var q = qrcode(0, 'M'); q.addData(url); q.make();
             clear(qrBox).appendChild(h('img', { src: q.createDataURL(5, 8), alt: '手機版單張 QR 碼，' + Math.round((new Date(r.token_exp) - new Date()) / 60000) + ' 分鐘內有效' }));
             qrBox.appendChild(h('div', { cls: 'muted', text: '請病人用手機掃描並截圖保存；15 分鐘後失效。' }));

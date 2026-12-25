@@ -13,6 +13,9 @@
   var token = (location.hash || '').slice(1);
   // 重新整理還看得到：只存在這個分頁，關掉就沒有；時效仍由伺服器判斷
   try { if (token) sessionStorage.setItem('ct.h', token); else token = sessionStorage.getItem('ct.h') || ''; } catch (e) { token = token || ''; }
+  // 演練單張的手機頁：重新整理後標示仍在
+  var drill = /[?&]drill=1/.test(location.search); try { if ((location.hash || '').length > 1) { if (drill) sessionStorage.setItem('ct.d', '1'); else sessionStorage.removeItem('ct.d'); } else drill = sessionStorage.getItem('ct.d') === '1'; } catch (e) { /* 沒有儲存空間：只在第一次開啟時標示 */ }
+  if (drill) app.parentNode.insertBefore(h('p', { cls: 'drill', role: 'note', text: '演練用，不能給真的病人。裡面有還沒簽核的文字。' }), app);
   history.replaceState(null, '', location.pathname); // 不在網址列與歷史保留權杖
   function post(action, payload) {
     return fetch(CFG.apiUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: action, payload: payload, clientVersion: '1.51.0' /* v1.37.2：隨網頁程式碼發佈；與 app.js CLIENT_VERSION_ 同步（測試 b104） */ }) }).then(function (r) { return r.json(); });

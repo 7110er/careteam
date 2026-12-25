@@ -827,3 +827,5 @@ body.v3u:not(.v3p) .top-in{max-width:1280px;padding-left:40px;padding-right:40px
 body.v3u:not(.v3p) .route-view>h1{font:600 clamp(30px,3.4vw,44px)/1.25 'CT Serif','Noto Serif TC','Songti TC',serif;margin:20px 0 18px}
 body.v3u:not(.v3p) .inbox-top{background:none;border:0;border-top:2px solid currentColor;border-radius:0;box-shadow:none;padding:16px 0 0}
 @media(max-width:700px){body.v3u:not(.v3p) .top-in,body.v3u:not(.v3p) main#app{padding-left:16px;padding-right:16px}}
+
+.z-app .z-sheet2 .z-drill{border:2px dashed #18262E;color:#18262E;font-weight:700;text-align:center;padding:1.5mm 3mm;margin:0;max-width:none}
