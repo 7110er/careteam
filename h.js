@@ -18,7 +18,7 @@
   if (drill) app.parentNode.insertBefore(h('p', { cls: 'drill', role: 'note', text: '演練用，不能給真的病人。裡面有還沒簽核的文字。' }), app);
   history.replaceState(null, '', location.pathname); // 不在網址列與歷史保留權杖
   function post(action, payload) {
-    return fetch(CFG.apiUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: action, payload: payload, clientVersion: '1.51.0' /* v1.37.2：隨網頁程式碼發佈；與 app.js CLIENT_VERSION_ 同步（測試 b104） */ }) }).then(function (r) { return r.json(); });
+    return fetch(CFG.apiUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: action, payload: payload, clientVersion: '1.52.0' /* v1.37.2：隨網頁程式碼發佈；與 app.js CLIENT_VERSION_ 同步（測試 b104） */ }) }).then(function (r) { return r.json(); });
   }
   /* v1.51.0 病人手機頁：最前面是求救，再來一件事；開了兩層時，藥名、回診要輸入取用碼 */
   function page3(R) {
