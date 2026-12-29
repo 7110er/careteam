@@ -227,7 +227,8 @@
     return [H('p', 'b5-goal', { text: '「' + t + '」' }), g && g.due ? H('p', 'sm b5-gdue' + (g.due_ask ? ' b5-warnt' : ''), { text: g.due_ask ? '約定 ' + md(g.due) + ' 到了，問他做到了沒有' : '約定 ' + md(g.due) }) : null, up];
   }
   function staff(f, sp) {
-    var ch = arr(f.changed), st = arr(f.stuck), kn = arr(f.known), first = f.first, ms = arr(f.missing), left = needLeft();
+    var askN = arr(X().d.asks).map(function (y) { return y.item_id; }).concat(arr(X().d.asks).map(nm)); /* 這次還要問的，不能同時寫「不用再問」 */
+    var ch = arr(f.changed), st = arr(f.stuck), kn = arr(f.known).filter(function (k) { return askN.indexOf(k.item_id) < 0 && askN.indexOf(nmId(k.item_id, k.name)) < 0; }), first = f.first, ms = arr(f.missing), left = needLeft();
     var B = H('section', 'b5-staff', { 'aria-label': '接手先看這五行' });
     K.put(B, [row('goal', '他想做到的事', null, goalQuote(), 'b5-r1'),
       row('changed', '和上次比', glyph('變', ch.length ? 'no' : 'next'), miss(/不一樣|變化|changed/) ? gone('請看病歷，或問上一位。') : ch.length ? H('ul', 'b5-ul', null, ch.slice(0, 4).map(function (t) { return H('li', '', { text: t }); }), ch.length > 4 ? H('li', 'sm', { text: '還有 ' + (ch.length - 4) + ' 件，在「看全部」' }) : null) : H('p', '', { text: f.newcomer ? '第一次談' : '和上次一樣' }), ch.length ? '' : 'b5-nil'),
@@ -381,7 +382,7 @@
   function mline(i) { var c = i.carer, s = mstate(i); if (s === 'fam') return '家人會：' + (c.who || '哪一位沒寫') + (c.night === true ? '，晚上也在' : c.night === false ? '，晚上不在' : '，晚上在不在還沒問') + (i.self === '還不會' ? '。本人還不會' : ''); if (s === 'self') return '本人會'; if (s === 'fin') return i.booked ? '已經約好' : '已經核對'; if (s === 'half') return '回家是別人給藥，要教給藥的那一位'; return (s === 'no' ? '還不會。' : s === 'todo' ? '' : '還沒問。') + (i.ownerName || (i.owner ? K.roleName(i.owner) : '還沒有人接')) + '，' + (i.due ? due(i.due) : '日期還沒排'); }
   function mustCard() {
     var m = P5().must; if (!m) return miss(/必會|回家前|must/) ? H('section', 'b5-card', null, H('h2', '', { text: '回家前要會' }), H('p', 'b5-warnt', { text: '清單沒讀到，請人工挑。現在不能當成都會了。' })) : null;
-    var n = needLeft(), L = arr(m.today).concat(arr(m.later)).filter(function (i) { return !met(i); }).sort(function (a, b) { return !!b.ha - !!a.ha; }).slice(0, 3);
+    var n = needLeft(), L = arr(m.today).concat(arr(m.later)).filter(function (i) { return !met(i) && (m.manual || !n || i.ha); }).slice(0, 3);
     return H('section', 'b5-card b5-mustc', null, H('h2', '', { text: m.manual ? '回家前要會（請人工挑）' : n ? '回家前還差 ' + n + ' 件' : '回家前要會的，都有人會了' }), H('ul', 'b5-mini', null, L.map(function (i) { return H('li', '', null, H('i', 'b5-dot b5-' + mstate(i), { 'aria-hidden': 'true' }), H('span', '', { text: i.name || i.item }), H('small', '', { text: MS[mstate(i)][1] })); })), m.alone ? H('p', 'b5-warnt', { text: '有人要幫他給藥，可是還沒有找到人。' }) : null, H('a', 'b5-go', { href: '#/p/' + X().pid + '/must', text: '看整張清單' }));
   }
   function mustRow(i, n) {
