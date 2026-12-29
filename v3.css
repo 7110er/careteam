@@ -829,3 +829,271 @@ body.v3u:not(.v3p) .inbox-top{background:none;border:0;border-top:2px solid curr
 @media(max-width:700px){body.v3u:not(.v3p) .top-in,body.v3u:not(.v3p) main#app{padding-left:16px;padding-right:16px}}
 
 .z-app .z-sheet2 .z-drill{border:2px dashed #18262E;color:#18262E;font-weight:700;text-align:center;padding:1.5mm 3mm;margin:0;max-width:none}
+
+/* ===== v2.0.0 床邊畫面（v5_bedside.js）=====
+   五行＝一組譜線；這次會留下＝四聯單。字級四種：14、16、20、大字。間距 4 的倍數。圓角只有 2 和 8。 */
+.z-app{--big:clamp(28px,3vw,40px);--cw:#FFFFFF;--cy:#FAF1CF;--cp:#F8E1E1;--cb:#DFEAF3;--perf:#7E8C88}
+.z-app.z-dark{--cw:#1A2930;--cy:#322C18;--cp:#3A2425;--cb:#1A2F3D;--perf:#7F9094}
+.z-app .z-b5-ic{width:22px;height:22px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.z-app :is(.z-b5-row,.z-b5-card,.z-b5-sec,.z-b5-dev,.z-b5-stk,.z-b5-pr,.z-b5-lamps,.z-b5-tc,.z-b5-copies,.z-b5-hi) :is(h2,h3),.z-app .z-b5-m h3{margin:0;border:0;padding:0}
+.z-app :is(.z-b5-other,.z-b5-gone,.z-b5-sen,.z-b5-main p,.z-b5-ql p,.z-b5-net p){max-width:none}
+.z-app .z-b5-ph{color:var(--ink3)}
+.z-app .z-b5-gone{color:var(--amber)}
+.z-app .z-b5-warnt{color:var(--amber);font-weight:700}
+.z-app .z-b5-s{min-height:44px;padding:0 18px}
+.z-app .z-b5-tb{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.z-app .z-b5-ul{display:grid;gap:6px}
+.z-app .z-b5-q{font:600 20px/1.5 var(--serif)}
+/* 最上面：危險、其他病 */
+.z-app .z-b5-alert{display:flex;gap:12px;align-items:flex-start;background:var(--red);color:var(--on);padding:14px 20px;border-radius:2px;margin:0 0 16px;font-size:20px;line-height:1.45}
+.z-app .z-b5-alert .z-b5-ic{width:28px;height:28px}
+.z-app .z-b5-other{display:flex;flex-wrap:wrap;gap:0 16px;padding:10px 0;border-block:1px solid var(--line2);margin:0 0 20px}
+.z-app .z-b5-dev{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:12px 32px;align-items:center;border-block:2px solid var(--ink);padding:16px 0;margin:0 0 20px}
+.z-app .z-b5-dev h2{font-size:20px}
+.z-app .z-b5-two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.z-app .z-b5-two button{min-height:64px;padding:10px 16px;border-radius:8px;box-shadow:inset 0 0 0 1.5px var(--teal);background:var(--card);line-height:1.4}
+.z-app .z-b5-two b,.z-app .z-b5-two small{display:block}.z-app .z-b5-two small{font-size:14px;color:var(--ink2)}
+/* 接手 */
+.z-app .z-b5-hand{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:32px 56px;align-items:start}
+.z-app .z-b5-main{display:grid;gap:16px}
+.z-app .z-b5-side{display:grid;gap:24px}
+.z-app .z-b5-side .z-lists{margin:0;padding:0}
+.z-app .z-b5-staff{position:relative;border-left:4px solid var(--ink);padding-left:4px;border-bottom:1px solid var(--line2)}
+.z-app .z-b5-staff::before{content:"";position:absolute;left:0;top:0;bottom:0;border-left:1px solid var(--ink)}
+.z-app .z-b5-row{display:grid;grid-template-columns:128px 34px minmax(0,1fr);gap:0 16px;align-items:start;padding:14px 0 14px 16px;border-top:1px solid var(--line2)}
+.z-app .z-b5-row>h2{padding-top:6px;font-size:14px;font-weight:700;color:var(--ink2);line-height:1.4}
+.z-app .z-b5-nt .z-n{--s:32px}
+.z-app .z-b5-bd{display:grid;gap:4px;padding-top:4px}
+.z-app .z-b5-r1 .z-b5-bd{grid-column:2/-1;display:flex;flex-wrap:wrap;align-items:baseline;gap:0 16px;padding:0}.z-app .z-b5-r1 .z-b5-nt{display:none}.z-app .z-b5-r1>h2{padding-top:18px}
+.z-app .z-b5-goal{font:600 var(--big)/1.35 var(--serif);margin-left:-.5em}
+.z-app .z-b5-stuck b{font-size:20px;line-height:1.4}
+.z-app .z-b5-kn{display:flex;flex-wrap:wrap;gap:0 20px;align-items:center}
+.z-app .z-b5-kn button{min-height:44px;display:flex;align-items:center;gap:8px;text-decoration:underline;text-decoration-color:var(--line2);text-underline-offset:5px}
+.z-app .z-b5-kn small{font-size:14px;color:var(--ink3)}.z-app .z-b5-hint{font-size:14px;color:var(--ink3);flex-basis:100%}
+.z-app .z-b5-r5{background:var(--ambersoft);padding-block:20px;border-top-color:var(--ink)}
+.z-app .z-b5-r5>h2{color:var(--amber)}
+.z-app .z-b5-r5 .z-n{box-shadow:0 0 0 3px var(--ambersoft),0 0 0 5px var(--ink)}
+.z-app .z-b5-r5 .z-sm,.z-app .z-b5-r5 .z-b5-min{color:var(--ink2)}
+.z-app .z-b5-do{font:600 var(--big)/1.3 var(--serif)}
+.z-app .z-b5-left{font-weight:700;color:var(--amber)}
+.z-app .z-b5-start{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;margin-top:12px}
+.z-app .z-b5-start .z-btn{min-height:56px;padding:0 36px;font-size:20px;border-radius:28px}
+.z-app .z-b5-start .z-unwell{width:auto;margin:0;min-height:48px;padding:0 20px;background:none;font-size:16px}
+.z-app .z-b5-min{margin-top:12px;font-size:16px}.z-app .z-b5-min b{margin-right:10px}
+.z-app .z-b5-flow summary{min-height:44px;display:flex;align-items:center;cursor:pointer;color:var(--teal2);text-decoration:underline;text-underline-offset:4px}.z-app .z-b5-flow ol{list-style:decimal;padding-left:1.4em}
+.z-app .z-b5-miss{padding:10px 16px;color:var(--amber);border-top:1px solid var(--line2);display:flex;flex-wrap:wrap;align-items:center;gap:0 16px}
+.z-app .z-b5-card{border-top:2px solid var(--ink);padding-top:12px;display:grid;gap:8px}
+.z-app .z-b5-card h2,.z-app .z-b5-sec>h2{font-size:20px;line-height:1.4}
+.z-app .z-b5-num{display:grid;grid-template-columns:repeat(3,1fr);gap:0}.z-app .z-b5-num li{padding:0 12px;border-left:1px solid var(--line2)}.z-app .z-b5-num li:first-child{padding-left:0;border:0}
+.z-app .z-b5-num b{display:block;font:600 28px/1.3 var(--serif)}.z-app .z-b5-num span{font-size:14px;color:var(--ink2);line-height:1.4;display:block}
+.z-app .z-b5-tel{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}.z-app .z-b5-tel b{font-size:20px}
+.z-app .z-b5-who li{display:grid;grid-template-columns:5em minmax(0,1fr);gap:12px;padding:6px 0;border-top:1px solid var(--line)}.z-app .z-b5-who li:first-child{border:0}.z-app .z-b5-who span{color:var(--ink2)}
+.z-app .z-b5-int{display:grid;gap:8px}.z-app .z-b5-int .z-subl{font-size:16px;margin:0}
+.z-app .z-b5-mini li{display:grid;grid-template-columns:14px minmax(0,1fr) auto;gap:10px;align-items:center;padding:6px 0;border-top:1px solid var(--line);line-height:1.4}.z-app .z-b5-mini li:first-child{border:0}.z-app .z-b5-mini small{font-size:14px;color:var(--ink2)}
+.z-app .z-b5-dot{width:14px;height:14px;border-radius:50%;border:2px dotted var(--ink3)}.z-app .z-b5-dot.z-b5-no{border:2px dashed var(--amberline);background:var(--ambersoft)}.z-app .z-b5-dot.z-b5-self{border:0;background:var(--teal)}.z-app .z-b5-dot.z-b5-fam{border:2px solid var(--amberline);border-radius:2px}
+.z-app .z-b5-go{min-height:44px;display:inline-flex;align-items:center}
+.z-app .z-b5-next3{display:grid;gap:10px}.z-app .z-b5-next3 .z-fld{margin:0}
+.z-app .z-b5-low{display:grid;gap:32px;margin-top:24px}
+.z-app .z-b5-sec{border-top:2px solid var(--ink);padding-top:12px;display:grid;gap:10px;align-content:start}
+.z-app .z-b5-tl li{display:grid;gap:8px;padding:12px 0;border-top:1px solid var(--line)}.z-app .z-b5-tl li:first-child{border:0;padding-top:0}
+.z-app .z-b5-pair{display:grid;gap:8px;padding-bottom:12px}.z-app .z-b5-pair h3{font-size:16px}.z-app .z-b5-neu{background:var(--soft);padding:10px 14px;border-radius:2px}.z-app .z-b5-neu span{display:block;font-size:14px;color:var(--ink2)}
+.z-app .z-b5-chain{border-left:2px solid var(--ink);margin-left:6px}.z-app .z-b5-chain li{position:relative;padding:8px 0 8px 22px;display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 12px;align-items:baseline}
+.z-app .z-b5-chain li::before{content:"";position:absolute;left:-8px;top:14px;width:14px;height:14px;border-radius:50%;background:var(--card);border:2px solid var(--ink)}.z-app .z-b5-chain li.z-b5-done::before{background:var(--teal);border-color:var(--teal)}.z-app .z-b5-chain li.z-b5-wait::before{border-style:dotted}.z-app .z-b5-chain li.z-b5-wait{color:var(--ink3)}
+.z-app .z-b5-chain em{font-style:normal;font-size:14px;color:var(--ink2)}.z-app .z-b5-chain .z-b5-tb{grid-column:1/-1}
+.z-app .z-b5-ops{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:8px}
+.z-app .z-b5-ops button{min-height:52px;padding:8px 16px;border-radius:8px;box-shadow:inset 0 0 0 1.5px var(--line2);background:var(--card);line-height:1.4}
+.z-app .z-b5-ops button[aria-pressed=true]{box-shadow:inset 0 0 0 2.5px var(--ink);font-weight:700}
+.z-app .z-b5-more{margin-top:40px;border-top:2px solid var(--ink)}.z-app .z-b5-more>summary{min-height:56px;display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;cursor:pointer;font-size:20px;font-weight:700}.z-app .z-b5-more>summary small{font-size:14px;font-weight:400;color:var(--ink2)}
+.z-app .z-b5-all{padding:8px 0 24px}.z-app .z-b5-allg .z-lists{padding:0}.z-app .z-b5-okr{display:flex;align-items:center;gap:12px;min-height:44px}
+/* 一題一畫面 */
+.z-app.z-stage .z-wrap.z-b5-wide{max-width:1280px}.z-app.z-stage:has(.z-b5-wide){max-width:none}
+.z-app .z-b5-qg{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:40px 64px;align-items:start}
+.z-app .z-b5-ql{display:grid;gap:24px}.z-app .z-b5-ql>*{margin:0}
+.z-app .z-b5-ql h2,.z-app .z-b5-ql .z-subl{font-size:16px;font-weight:700;margin:0 0 8px}.z-app .z-b5-ql .z-b5-lamps h2{margin-bottom:20px}
+.z-app .z-b5-qh{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:-20px}
+.z-app .z-b5-qh .z-say{margin:0}
+.z-app .z-b5-how{min-height:44px;padding:0 4px;color:var(--teal2);font-weight:700;display:inline-flex;align-items:center;gap:8px}.z-app .z-b5-how::after{content:"";width:8px;height:8px;border-right:2px solid;border-bottom:2px solid;transform:rotate(45deg) translate(-2px,-2px)}.z-app .z-b5-how[aria-expanded=true]::after{transform:rotate(-135deg) translate(-3px,-3px)}
+.z-app .z-ask1.z-b5-ask{font-size:var(--big);line-height:1.4;margin:0}
+.z-app .z-b5-bf{display:grid;gap:4px;color:var(--ink2);margin-top:-12px}.z-app .z-b5-from{color:var(--amber);font-weight:700}
+.z-app .z-b5-howb{border-left:2px solid var(--teal);padding-left:18px;display:grid;gap:8px}
+.z-app .z-b5-dl{display:grid;grid-template-columns:7em minmax(0,1fr);gap:8px 16px}.z-app .z-b5-dl dt{font-weight:700;font-size:14px;line-height:1.8;color:var(--ink2)}
+.z-app .z-b5-help{display:flex;flex-wrap:wrap;gap:0 12px;align-items:center;color:var(--ink2);font-size:14px}.z-app .z-b5-sen{max-width:44em}
+.z-app .z-b5-go2{border-left:2px solid var(--ink);padding:4px 0 4px 16px;margin-top:12px}.z-app .z-b5-go2 b{margin-right:10px}
+.z-app .z-b5-res{display:grid;gap:16px}.z-app .z-b5-res>.z-subl{margin-bottom:-8px}.z-app .z-b5-hw{display:grid;gap:12px}
+.z-app .z-res.z-b5-r3 button{border-radius:8px;min-height:84px}.z-app .z-res.z-b5-r3 button[aria-pressed=true]{box-shadow:inset 0 0 0 3px var(--ink);background:var(--soft)}.z-app .z-res button:disabled{opacity:.45;cursor:not-allowed}
+.z-app .z-side.z-b5-qs{margin:0;gap:0 20px}
+.z-app .z-b5-cr{border-top:1px solid var(--line2);padding-top:12px;display:grid;gap:8px}.z-app .z-b5-cr .z-subl{display:flex;justify-content:space-between;align-items:center;margin:0}
+.z-app .z-b5-stk{display:grid;gap:12px;border-top:2px solid var(--ink);padding-top:16px}.z-app .z-b5-stk h2{margin:8px 0 0}.z-app .z-b5-tc .z-dor{margin:8px 0}.z-app .z-b5-tc .z-dor li{font-size:20px;padding:10px 0}
+.z-app .z-b5-steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:0;border:1.5px solid var(--line2);border-radius:8px;overflow:hidden;background:var(--line2);column-gap:1px;row-gap:1px}
+.z-app .z-b5-steps li{display:grid}.z-app .z-b5-steps button{background:var(--card);min-height:92px;padding:10px;display:grid;align-content:start;gap:2px;line-height:1.35;position:relative}
+.z-app .z-b5-steps i{font:600 20px/1.2 var(--serif);color:var(--ink3)}.z-app .z-b5-steps small{font-size:14px;color:var(--amber);font-weight:700}
+.z-app .z-b5-steps button.z-was{box-shadow:inset 0 4px 0 var(--amberline)}.z-app .z-b5-steps button.z-on{background:var(--ambersoft);box-shadow:inset 0 0 0 3px var(--amberline);font-weight:700}.z-app .z-b5-steps button.z-on i{color:var(--amber)}
+.z-app .z-b5-steps button:focus-visible,.z-app .z-b5-ops button:focus-visible{outline-offset:-5px}
+.z-app .z-b5-fix{border-left:4px solid var(--amberline);padding:4px 0 4px 16px;font-size:20px;line-height:1.5}.z-app .z-b5-fix b{font-size:14px;color:var(--amber)}
+.z-app .z-b5-pr{border-top:1px solid var(--line2);padding-top:12px}.z-app .z-b5-prr{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:end;margin-bottom:6px}
+.z-app .z-b5-prr input{width:100%;min-height:52px;border:0;border-bottom:2px solid var(--line2);background:none;font:600 20px/1.4 var(--serif)}
+.z-app .z-b5-tick{display:inline-flex;align-items:center;gap:8px;min-height:52px;padding:0 18px;border-radius:8px;box-shadow:inset 0 0 0 1.5px var(--line2);background:var(--card)}.z-app .z-b5-tick .z-b5-ic{opacity:.25}.z-app .z-b5-tick[aria-pressed=true]{box-shadow:none;background:var(--teal);color:var(--on);font-weight:700}.z-app .z-b5-tick[aria-pressed=true] .z-b5-ic{opacity:1}
+.z-app .z-b5-lamps ul{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));border-top:1px solid var(--line2)}
+.z-app .z-b5-lamps li{padding:12px 12px 0 0;position:relative;line-height:1.4}.z-app .z-b5-lamps li i{position:absolute;left:0;top:-6px;width:11px;height:11px;border-radius:50%;background:var(--paper);border:2px solid var(--ink3)}.z-app.z-stage .z-b5-lamps li i{background:var(--card)}
+.z-app .z-b5-lamps li.z-on i{background:var(--teal);border-color:var(--teal)}.z-app .z-b5-lamps li.z-now i{background:var(--teal);border-color:var(--teal);box-shadow:0 0 0 3px var(--card),0 0 0 5px var(--teal)}
+.z-app .z-b5-lamps b{display:block;font-size:16px;font-weight:400;color:var(--ink2)}.z-app .z-b5-lamps .z-on b,.z-app .z-b5-lamps .z-now b{color:var(--ink);font-weight:700}.z-app .z-b5-lamps small{font-size:14px;color:var(--ink3)}
+.z-app .z-b5-quote span{display:block;font-weight:700}.z-app .z-b5-quote input{width:100%;min-height:52px;border:0;border-bottom:2px solid var(--line2);background:none;font:600 20px/1.4 var(--serif)}
+.z-app .z-b5-fsw{width:100%;min-height:64px;margin-top:20px;border-block:1px solid var(--line2);display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:0 16px;line-height:1.4;padding:8px 4px}.z-app .z-b5-fsw span{font-weight:700;color:var(--teal2)}.z-app .z-b5-fsw small{grid-row:2;font-size:14px;color:var(--ink3)}.z-app .z-b5-fsw::after{content:"";grid-column:2;grid-row:1/3;width:11px;height:11px;margin-right:6px;border-right:2.5px solid var(--teal2);border-bottom:2.5px solid var(--teal2);transform:rotate(45deg)}.z-app .z-b5-fsw[aria-expanded=true]::after{transform:rotate(-135deg)}
+.z-app .z-b5-fb{display:grid;gap:20px;padding-top:20px}.z-app .z-b5-fb h3{font-size:16px;margin-bottom:8px}.z-app .z-b5-fb .z-b5-ul{list-style:disc;padding-left:1.3em}
+.z-app .z-b5-el{border-top:1px solid var(--line);padding:12px 0}.z-app .z-b5-el input{min-height:48px;width:160px;border:1.5px solid var(--line2);border-radius:8px;padding:0 12px;background:var(--card);display:block}.z-app .z-b5-el small{font-size:14px}
+.z-app .z-b5-tool{border-block:1px solid var(--line2)}.z-app .z-b5-tool summary{min-height:52px;display:flex;flex-wrap:wrap;align-items:center;gap:0 14px;cursor:pointer;font-weight:700;color:var(--teal2);padding:6px 0}.z-app .z-b5-tool summary small{font-size:14px;font-weight:400;color:var(--ink2)}.z-app .z-b5-tool>div{display:grid;gap:8px;padding:0 0 16px}
+.z-app .z-b5-bar{position:sticky;bottom:0;z-index:5;margin-top:32px;padding:12px 0;background:var(--card);border-top:1px solid var(--line2);display:flex;flex-wrap:wrap;gap:4px 24px;align-items:center;justify-content:flex-end}
+.z-app .z-b5-bar .z-btn{min-height:56px;padding:0 40px;font-size:20px;border-radius:28px}.z-app .z-b5-peek{display:none}.z-app .z-b5-why{color:var(--amber);font-weight:700;order:-1}
+/* 四聯單 */
+.z-app .z-b5-qr{position:sticky;top:24px}
+.z-app .z-b5-copies h2{font-size:20px;margin-bottom:10px}.z-app .z-b5-copies>.z-sm{margin-top:10px}
+.z-app .z-b5-pad{filter:drop-shadow(0 1px 0 rgba(24,38,46,.12))}
+.z-app .z-b5-c{position:relative;padding:18px 18px 14px;border:1px solid color-mix(in srgb,var(--ink) 20%,transparent);border-top:0;line-height:1.5;display:grid;gap:6px;border-radius:2px}
+.z-app .z-b5-c::before{content:"";position:absolute;inset:5px 8px auto;height:3px;background:radial-gradient(circle at 1.5px 1.5px,var(--perf) 1.2px,transparent 1.6px) 0 0/9px 3px repeat-x}
+.z-app .z-b5-c:first-child{border-top:1px solid color-mix(in srgb,var(--ink) 20%,transparent)}
+.z-app .z-b5-c-w{background:var(--cw)}.z-app .z-b5-c-y{background:var(--cy)}.z-app .z-b5-c-p{background:var(--cp)}.z-app .z-b5-c-b{background:var(--cb)}
+.z-app .z-b5-c header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:0 12px}.z-app .z-b5-c h3{font-size:16px}.z-app .z-b5-c header span{font-size:14px;color:var(--ink2);display:inline-flex;align-items:center;gap:6px}
+.z-app .z-b5-c ul{display:grid;gap:4px}.z-app .z-b5-c .z-b5-ph,.z-app .z-b5-c .z-sm{color:var(--ink2);font-size:14px}.z-app .z-b5-hit{display:flex;gap:6px;font-weight:700;color:var(--teal2)}
+.z-app .z-b5-ink{animation:b5ink .4s calc(var(--i)*70ms) both}@keyframes b5ink{from{filter:brightness(.9);transform:translateY(-3px)}}
+.z-app .z-b5-rc{display:grid;gap:8px;margin:12px 0}.z-app .z-b5-rc .z-b5-c{border-top:1px solid color-mix(in srgb,var(--ink) 20%,transparent);animation:b5tear .5s both cubic-bezier(.2,.8,.2,1)}.z-app .z-b5-rc .z-b5-c:nth-child(2){animation-delay:60ms}.z-app .z-b5-rc .z-b5-c:nth-child(3){animation-delay:120ms}.z-app .z-b5-rc .z-b5-c:nth-child(4){animation-delay:180ms}@keyframes b5tear{from{transform:translateY(-10px)}}
+.z-app .z-b5-ok header span{color:var(--teal2);font-weight:700}.z-app .z-b5-rid{font-size:14px;color:var(--ink2);margin-top:12px}
+.z-app .z-b5-hold{max-width:560px;margin:20px 0}
+/* 回家前要會 */
+.z-app .z-b5-sum{font-size:20px;color:var(--ink2);margin:-6px 0 16px}
+.z-app .z-b5-must{border-top:2px solid var(--ink);max-width:900px}.z-app .z-b5-sec .z-b5-must{border:0}.z-app .z-wrap>.z-b5-sec,.z-app .z-wrap>.z-b5-must~.z-b5-more{max-width:900px;margin-top:40px}.z-app .z-b5-m{display:grid;grid-template-columns:40px minmax(0,1fr) auto;gap:8px 20px;align-items:start;padding:18px 0;border-bottom:1px solid var(--line2)}
+.z-app .z-b5-m .z-n{--s:40px;margin-top:2px}.z-app .z-b5-m h3{font:600 20px/1.45 var(--serif)}.z-app .z-b5-ms b{margin-right:10px}.z-app .z-b5-m-self .z-b5-ms b{color:var(--teal2)}.z-app .z-b5-m-no .z-b5-ms b,.z-app .z-b5-m-ask .z-b5-ms b{color:var(--amber)}.z-app .z-b5-m-fam .z-b5-ms b{color:var(--ink);border-bottom:2px solid var(--amberline)}
+.z-app .z-b5-allok{margin:28px 0;display:grid;gap:10px;justify-items:start}.z-app .z-b5-allok .z-btn{min-height:56px;padding:0 40px;font-size:20px;border-radius:28px}
+.z-app .z-b5-hi h2{color:var(--red);display:flex;gap:10px;align-items:center}
+.z-app .z-b5-pause{display:flex;gap:14px;border-left:6px solid var(--red);background:var(--redsoft);padding:14px 18px;margin:0 0 20px}.z-app .z-b5-pause .z-b5-ic{color:var(--red);width:28px;height:28px}.z-app .z-b5-pause b{color:var(--red);font-size:20px}
+/* 連線 */
+.z-app .z-b5-net{position:sticky;top:0;z-index:40;display:flex;gap:16px;background:var(--red);color:var(--on);padding:14px max(20px,calc((100vw - 1200px)/2));line-height:1.5}.z-app .z-b5-net b{font-size:20px}.z-app .z-b5-net .z-b5-sos{font-weight:700}.z-app .z-b5-net .z-b5-ic{width:28px;height:28px;margin-top:2px}
+.z-app .z-b5-net~.z-wrap[inert]{opacity:.45}
+.b5chip{position:fixed;right:16px;bottom:16px;z-index:45;background:#18262E;color:#fff;font:700 14px/1 "Noto Sans TC","PingFang TC",sans-serif;padding:12px 16px;border-radius:2px;display:flex;align-items:center;gap:8px}.b5chip::before{content:"";width:10px;height:10px;border-radius:50%;border:2px solid currentColor}.b5chip.ok::before{background:currentColor}.b5chip.go::before{border-right-color:transparent;animation:b5spin 1s linear infinite}@keyframes b5spin{to{transform:rotate(1turn)}}
+.v3night .b5chip{background:#EAF0EE;color:#101A1F}
+.z-app .z-b5-pick2{grid-template-columns:1fr 1fr}
+@media(max-width:1100px){.z-app .z-b5-hand{grid-template-columns:minmax(0,1fr)}.z-app .z-b5-side{grid-template-columns:repeat(2,minmax(0,1fr));gap:24px 40px}.z-app .z-b5-qg{grid-template-columns:minmax(0,1fr) 300px;gap:32px}}
+@media(max-width:900px){.z-app .z-b5-qg{grid-template-columns:minmax(0,1fr)}.z-app .z-b5-qr{position:static}.z-app .z-b5-bar{justify-content:space-between}.z-app .z-b5-peek{display:flex;align-items:center;gap:10px;min-height:48px;color:var(--teal2);text-decoration:underline;text-underline-offset:4px}.z-app .z-b5-tabs{display:flex}.z-app .z-b5-tabs b{width:14px;height:20px;margin-left:-4px;border:1px solid var(--line2)}.z-app .z-b5-tabs .z-w{background:var(--cw)}.z-app .z-b5-tabs .z-y{background:var(--cy)}.z-app .z-b5-tabs .z-p{background:var(--cp)}.z-app .z-b5-tabs .z-b{background:var(--cb)}.z-app .z-b5-why{flex-basis:100%}}
+@media(max-width:700px){
+.z-app .z-b5-dev,.z-app .z-b5-side,.z-app .z-b5-low{grid-template-columns:minmax(0,1fr)}.z-app .z-b5-alert{margin-inline:-16px;padding-inline:16px;border-radius:0}
+.z-app .z-b5-staff{margin-left:-4px}.z-app .z-b5-row{grid-template-columns:32px minmax(0,1fr);gap:2px 12px;padding:10px 0 10px 12px}.z-app .z-b5-row>h2{grid-column:2;grid-row:1;padding:0}.z-app .z-b5-nt{grid-column:1;grid-row:1/3}.z-app .z-b5-bd{grid-column:2;grid-row:2;padding:0}.z-app .z-b5-r1 .z-b5-bd,.z-app .z-b5-r1>h2{grid-column:1/-1;padding:0}.z-app .z-b5-r5{padding-block:14px 16px;margin-right:-16px;padding-right:16px}
+.z-app .z-b5-start .z-btn{flex:1;padding:0 16px}.z-app .z-b5-qh{margin-bottom:-18px}.z-app .z-b5-ql{gap:20px}
+.z-app .z-res.z-b5-r3{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.z-app .z-res.z-b5-r3 button{grid-template-columns:minmax(0,1fr);justify-items:center;text-align:center;gap:6px;padding:10px 4px;font-size:16px;min-height:104px}.z-app .z-res.z-b5-r3 .z-n{--s:32px}
+.z-app .z-b5-dl{grid-template-columns:minmax(0,1fr);gap:0}.z-app .z-b5-dl dd{margin-bottom:8px}
+.z-app .z-b5-steps{grid-template-columns:minmax(0,1fr)}.z-app .z-b5-steps button{min-height:52px;grid-template-columns:28px minmax(0,1fr) auto;align-items:center;align-content:center;padding:8px 14px}
+.z-app .z-b5-prr{grid-template-columns:minmax(0,1fr)}.z-app .z-b5-bar{margin-inline:-16px;padding-inline:16px}.z-app .z-b5-bar .z-btn{padding:0 28px}
+.z-app .z-b5-m{grid-template-columns:40px minmax(0,1fr);gap:8px 14px}.z-app .z-b5-mb{grid-column:2}.z-app .z-b5-allok .z-btn{width:100%}.z-app .z-b5-chain li{grid-template-columns:minmax(0,1fr) auto}.z-app .z-b5-chain li>span{grid-column:1/-1;grid-row:2}
+.z-app.z-stage .z-wrap:has(.z-b5-bar){padding-bottom:0}.b5chip{bottom:92px}
+}
+@media(prefers-reduced-motion:reduce){.b5chip::before{animation:none!important}}
+@media print{.b5chip,.z-app .z-b5-net,.z-app .z-b5-bar,.z-app .z-b5-start,.z-app .z-b5-how,.z-app .z-b5-tb,.z-app .z-b5-dev,.z-app .z-b5-mb,.z-app .z-b5-allok .z-btn{display:none!important}.z-app .z-b5-hand,.z-app .z-b5-qg{display:block}.z-app .z-b5-side,.z-app .z-b5-qr{margin-top:6mm;position:static}.z-app .z-b5-row,.z-app .z-b5-m,.z-app .z-b5-c{break-inside:avoid}.z-app .z-b5-r5{background:none;border-top-width:2px}}
+
+/* 四聯在寬的地方排成兩欄；送出後像撕開的複寫紙 */
+@media(min-width:701px){.z-app .z-two .z-b5-pad,.z-app .z-b5-rc{display:grid;grid-template-columns:1fr 1fr;gap:8px}.z-app .z-two .z-b5-c{border-top:1px solid color-mix(in srgb,var(--ink) 20%,transparent);align-content:start}}
+.z-app .z-two .z-b5-copies{border-top:1px solid var(--line2);padding:14px 0 26px}.z-app .z-b5-main .z-first{border-radius:2px}
+.z-app .z-b5-main .z-first .z-wide{width:auto;min-width:240px}.z-app .z-b5-main .z-first .z-unwell{width:auto;min-width:240px;padding:0 24px;background:none}
+@media(max-width:700px){.z-app .z-b5-main .z-first .z-wide,.z-app .z-b5-main .z-first .z-unwell{width:100%}.z-app .z-b5-main .z-first{margin-inline:-16px}}
+
+/* 第三輪修整：直的證明階梯、題目換行、按鍵間距 */
+.z-app .z-b5-ask .z-w{display:inline;text-indent:0}.z-app .z-b5-ask .z-ln{text-wrap:balance}
+@media(min-width:701px){.z-app .z-b5-main .z-first .z-wide,.z-app .z-b5-main .z-first .z-unwell{margin-right:12px}}
+@media(max-width:900px){.z-app .z-b5-lamps h2{margin-bottom:8px!important}.z-app .z-b5-lamps ul{grid-template-columns:minmax(0,1fr);border-top:0;border-left:1px solid var(--line2);margin-left:6px}.z-app .z-b5-lamps li{padding:6px 0 6px 20px;display:flex;flex-wrap:wrap;gap:0 12px;align-items:baseline}.z-app .z-b5-lamps li i{left:-6px;top:12px}}
+@media(max-width:700px){.z-app .z-wrap>h1{margin-top:12px}.z-app .z-b5-sum{margin-top:4px}}
+.z-app .z-b5-card{align-content:start}
+.z-app .z-b5-start .z-btn{white-space:nowrap}
+@media(max-width:700px){.z-app .z-b5-start .z-btn{flex:1 0 auto}}
+/* ===== 今日：分四段，名單收在下面 ===== */
+.z-app .z-b5-day{margin:0 0 32px}.z-app .z-b5-day>h2{font-size:16px;font-weight:700;color:var(--ink2);margin:0;padding:0 0 8px;border:0;display:flex;gap:12px;align-items:baseline}.z-app .z-b5-day>h2 small{font-size:14px;font-weight:400;color:var(--ink3)}
+.z-app .z-b5-day[data-g="1"]>h2{color:var(--red)}.z-app .z-b5-day .z-bed{border-top-color:var(--line2);padding-block:16px}
+.z-app .z-b5-ta{grid-column:2/-1;display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}.z-app .z-b5-ta .z-btn{background:none;color:var(--teal2);box-shadow:inset 0 0 0 1.5px var(--teal)}
+.z-app .z-b5-gonel{border-top:1px solid var(--line2);max-width:900px}.z-app .z-b5-gonel>summary{min-height:52px;display:flex;align-items:center;gap:12px;cursor:pointer;list-style:none}.z-app .z-b5-gonel>summary::-webkit-details-marker{display:none}.z-app .z-b5-gonel>summary::after{content:"＋";margin-left:auto;color:var(--ink2)}.z-app .z-b5-gonel[open]>summary::after{content:"－"}
+.z-app .z-b5-gonel li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 20px;align-items:center;padding:12px 0;border-top:1px solid var(--line)}.z-app .z-b5-gonel li p{margin:0;font-size:14px;color:var(--ink2);max-width:none}
+.z-app .z-b5-pal{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;border-top:1px solid var(--line2);padding:14px 0;margin:0;color:var(--amber);max-width:none}
+.z-app .z-b5-gonel+.z-tools,.z-app .z-b5-pal+.z-tools{margin-top:16px}
+@media(max-width:1000px){.z-app .z-b5-ta{grid-column:1/-1}}
+/* 合作卡、待辦收成一行；接手頁留白 */
+.z-app .z-b5-hand{margin-top:20px}.z-app .z-b5-back{margin:12px 0 4px}
+.z-app .z-b5-pair{border-top:1px solid var(--line)}.z-app .z-b5-sec>h2+.z-b5-pair{border-top:0}.z-app .z-b5-pair>summary{min-height:48px;display:flex;align-items:center;gap:16px;cursor:pointer;list-style:none}.z-app .z-b5-pair>summary::-webkit-details-marker{display:none}.z-app .z-b5-pair>summary span{margin-left:auto;font-size:14px;color:var(--ink2);white-space:nowrap}.z-app .z-b5-pair>summary::after{content:"＋";color:var(--ink2)}.z-app .z-b5-pair[open]>summary::after{content:"－"}.z-app .z-b5-pair[open]{padding-bottom:16px}.z-app .z-b5-pair .z-btn.z-b2{justify-self:start;width:auto}
+.z-app .z-b5-num{grid-template-columns:repeat(auto-fit,minmax(80px,max-content));gap:0 12px}
+.z-app .z-b5-ops{grid-template-columns:repeat(auto-fit,minmax(148px,1fr))}
+.z-app .z-b5-steps{background:none;border:0;gap:8px}.z-app .z-b5-steps li{box-shadow:none;border:0}.z-app .z-b5-steps button{border-radius:8px;box-shadow:inset 0 0 0 1px var(--line2)}
+.z-app .z-wrap>.z-b5-sec[data-sec]{margin-top:32px}.z-app .z-b5-sec[data-sec=ok] .z-b5-m{padding:8px 0;align-items:center}
+.z-app :is(.z-b5-pair,.z-b5-gonel)>summary::before{content:none!important}
+.z-app .z-pt+:is(.z-sosbar,.z-warn){margin-top:16px}
+/* 哪裡不同 */
+.z-app .z-b5-diff li{display:grid;gap:2px;padding:10px 0;border-top:1px solid var(--line2)}.z-app .z-b5-diff span{font-size:14px;color:var(--ink2)}
+.z-app .z-b5-who li{grid-template-columns:5em minmax(0,1fr) auto;align-items:center}.z-app .z-b5-who .z-leave{min-height:44px}
+/* 夜班深色時列印，紙上照白天的顏色 */
+@media print{.z-app.z-dark{--paper:#fff;--card:#fff;--ink:#18262E;--ink2:#44545D;--ink3:#56646C;--line:#D9E0DD;--line2:#8A9893;--teal:#0D6B66;--teal2:#0A524E;--soft:#E3F0EE;--red:#B3261E;--redsoft:#FBEAE8;--amber:#7A4D00;--ambersoft:#FBF1DE;--on:#fff;--cw:#fff;--cy:#FAF1CF;--cp:#F8E1E1;--cb:#DFEAF3;color-scheme:light}}
+
+/* 藥袋對一下（CT-D08）：更多資料頁的用藥核對 */
+.rx5{margin:20px 0 8px;border-top:2px solid currentColor;padding-top:12px}.rx5 h3{margin:0 0 4px;font-size:16px}.rx5>p{margin:0 0 8px;font-size:14px}
+.rx5 ul{list-style:none;margin:0;padding:0}.rx5 li{border-top:1px solid #8A9893;padding:12px 0;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 20px;align-items:center}.rx5 li>b{font-size:16px}
+.rx5 .rx5-c{display:flex;flex-wrap:wrap;gap:8px}.rx5 .rx5-c button{min-height:44px;padding:0 16px;border-radius:28px;border:1.5px solid #8A9893;background:none;color:inherit;font:inherit}.rx5 .rx5-c button[aria-pressed=true]{background:#18262E;border-color:#18262E;color:#fff}
+.rx5 .rx5-f{grid-column:1/-1;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.rx5 .rx5-f label{display:grid;gap:4px;font-size:14px}.rx5 .rx5-f input{min-height:44px;width:100%;border:1px solid #8A9893;border-radius:8px;padding:8px 12px;font:inherit;font-size:16px;background:#fff;color:#18262E}.rx5 .rx5-w{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;font-size:14px}
+body.v3night .rx5 .rx5-c button[aria-pressed=true]{background:#EAF0EE;border-color:#EAF0EE;color:#101A1F}body.v3night .rx5 .rx5-f input{background:#17242B;color:#EAF0EE}
+@media(max-width:700px){.rx5 li{grid-template-columns:minmax(0,1fr)}.rx5 .rx5-f{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:700px){.z-app .z-b5-r1 .z-b5-bd{display:flex;flex-wrap:wrap;gap:0 16px;align-items:center}.z-app .z-b5-row.z-b5-nil{align-items:center;padding-block:6px}.z-app .z-b5-row.z-b5-nil>h2{grid-column:2;grid-row:1}.z-app .z-b5-row.z-b5-nil>.z-b5-nt{grid-row:1}.z-app .z-b5-row.z-b5-nil>.z-b5-bd{grid-column:3;grid-row:1}.z-app .z-b5-row.z-b5-nil{grid-template-columns:32px 116px minmax(0,1fr)}body.v3p .toast{bottom:auto;top:12px}}
+/* 手機：開始與他現在不舒服固定在下面，不必捲就按得到 */
+@media screen and (max-width:700px){.z-app .z-b5-start{position:fixed;left:0;right:0;bottom:calc(57px + env(safe-area-inset-bottom));z-index:30;margin:0;padding:8px 16px;gap:8px;background:var(--card,#fff);border-top:1px solid var(--line2)}.z-app .z-b5-start .z-btn{min-height:48px;padding:0 12px;font-size:16px}.z-app .z-b5-start .z-unwell{flex:0 1 auto;padding:0 12px}.z-app .z-wrap:has(.z-b5-start){padding-bottom:160px}}
+body.v3night .z-app .z-dor li.z-em i{color:#101A1F}
+.z-app .z-b5-tool[open]>summary small{display:none}
+/* v2.0.0 畫面打磨（R1–R3）：症狀分組、題目把「結果」提前、手機首屏說出先做哪一件、清單一列到底 */
+.z-app .z-chips.z-sym[aria-label="症狀"]{display:block}
+.z-app .z-chips.z-sym[aria-label="症狀"] button{width:auto;min-height:48px;padding:8px 16px;border-radius:8px;font-size:16px;line-height:1.35;text-align:left}
+.z-app .z-sym button.z-emc::before{content:none!important}
+.z-app .z-symr{display:flex;align-items:center;gap:10px;margin:0 0 10px;color:var(--ink2);font-size:16px}.z-app .z-symr b{background:var(--red);color:#fff;padding:2px 10px;border-radius:2px;font-size:14px;line-height:1.6}
+.z-app.z-dark .z-symr b{color:#1d0a08}
+.z-app .z-syg{display:grid;grid-template-columns:136px minmax(0,1fr);gap:8px 20px;align-items:start;padding:12px 0;border-top:1px solid var(--line)}
+.z-app .z-syg h3{margin:0;padding:12px 0 0;border:0;font-size:16px;line-height:1.5;font-weight:700;scroll-margin:120px}
+.z-app .z-syl{display:flex;flex-wrap:wrap;gap:8px}.z-app .z-chips.z-sym .z-syx{display:none}
+.z-app .z-sygo{border-top:2px solid var(--ink);margin-top:8px;padding-top:14px}
+.z-app .z-chips.z-sym[aria-label="症狀"] .z-symn{display:block;width:100%;min-height:56px;margin-top:8px;text-align:center;font-weight:700;border-radius:28px}
+.z-app .z-chips.z-tight.z-idok button[aria-pressed=true]{background:none;color:var(--teal2);box-shadow:inset 0 0 0 1.5px var(--teal)}
+@media(max-width:700px){
+.z-app .z-syg{grid-template-columns:minmax(0,1fr);gap:6px;padding:10px 0 12px}.z-app .z-syg h3{padding:0}
+.z-app .z-syl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.z-app .z-chips.z-sym[aria-label="症狀"] .z-syl button{width:100%;padding:6px 12px}
+}
+@media(max-width:700px){.z-app .z-syl button:last-child:nth-child(odd){grid-column:1/-1}}
+/* 手機首屏：按鍵上面寫出先做哪一件，不用往下捲 */
+.z-app .z-b5-nx1{display:none}
+@media screen and (max-width:700px){.z-app .z-b5-start{flex-wrap:wrap}.z-app .z-b5-nx1{display:block;flex:1 0 100%;margin:0;font:600 20px/1.4 var(--serif);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 回家前要會：動作放在同一列右邊 */
+.z-app .z-b5-m{grid-template-columns:36px minmax(0,1fr) auto;gap:4px 12px;padding:14px 0}.z-app .z-b5-m .z-n{--s:34px}.z-app .z-b5-mb{grid-column:3;grid-row:1;align-self:center}.z-app .z-b5-mb small{display:block;max-width:5em;line-height:1.4;color:var(--ink3)}.z-app .z-b5-mb .z-btn.z-b5-s{padding:0 14px}
+}
+/* 一起決定：一列的字和按鍵上下置中，不留空白 */
+.z-app .z-b5-pair{padding-bottom:0}.z-app .z-b5-pair[open]{padding-bottom:14px}.z-app .z-b5-pair>summary{min-height:52px}
+.z-app .z-b5-hi p{margin:4px 0 12px}
+.z-app .z-b5-pair:not([open]){display:block}
+@media screen and (max-width:700px){.z-app .z-b5-r1{position:relative}.z-app .z-b5-r1 .z-leave{position:absolute;right:0;top:0;min-height:44px;display:flex;align-items:center}}
+/* 第三輪：步驟排成五格一列、標題和按鍵靠近一點、送出後先看到「交給誰了」、斷線只留一條說明 */
+@media(min-width:901px){.z-app .z-b5-steps{grid-template-columns:repeat(5,minmax(0,1fr))}.z-app .z-b5-steps button{min-height:84px}}
+.z-app .z-b5-hw{gap:8px}.z-app .z-b5-hw .z-chips{margin:0}
+.z-app .z-b5-hand .z-first.z-done>h2{font:600 28px/1.3 var(--serif);color:var(--ink);margin:0 0 4px}
+body.b5off #offline{display:none}
+@media screen and (max-width:700px){.z-app .z-b5-chain em,.z-app .z-b5-pair>summary span{font-size:14px}}
+/* 急症點下去：不管螢幕多寬，「現在叫急救」都釘在畫面下緣，不必往下找 */
+@media screen and (min-width:701px){.z-app .z-stopb.z-em.z-dock{position:fixed;left:0;right:0;bottom:0;z-index:50;margin:0;border-radius:0;padding:18px max(20px,calc((100vw - 1200px)/2)) 20px;display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,auto);gap:2px 32px;align-items:center;box-shadow:0 -12px 40px rgba(24,38,46,.35);animation:zdock .22s ease-out both}
+.z-app .z-stopb.z-em.z-dock>:not(.z-btn){grid-column:1;margin:0;max-width:none}.z-app .z-stopb.z-em.z-dock>b{font-size:20px}.z-app .z-stopb.z-em.z-dock>.z-btn{grid-column:2;grid-row:1/4;min-height:72px;padding:0 32px;width:auto}
+.z-app:has(.z-dock) .z-wrap{padding-bottom:200px}}
+@media(prefers-reduced-motion:reduce){.z-app .z-stopb.z-dock{animation:none}}
+@media(min-width:701px) and (max-width:1000px){.z-app .z-beads p{flex:1 1 180px}}
+
+/* v2.0.0 病名還沒告訴病人、藥名認不出、說法不同先請人決定 */
+.z-app .z-dxn{border-left:6px solid var(--red);background:var(--redsoft);padding:8px 16px;margin:8px 0 16px}
+.z-app .z-dxh{display:flex;flex-wrap:wrap;align-items:center;gap:0 14px}.z-app .z-dxh .z-b5-ic{color:var(--red);width:28px;height:28px;flex:none}
+.z-app .z-dxh p{flex:1 1 220px;margin:6px 0;max-width:none;display:flex;flex-wrap:wrap;align-items:baseline;gap:0 14px}.z-app .z-dxh b{color:var(--red);font-size:20px;line-height:1.35}.z-app .z-dxn .z-leave{min-height:44px}
+.z-app .z-dxl{list-style:none;margin:0;padding:4px 0 6px;border-top:1px solid var(--line2)}.z-app .z-dxl li{display:flex;flex-wrap:wrap;align-items:center;gap:0 14px;padding:4px 0}
+.z-app .z-b5-undl{color:var(--red);font-weight:700;margin:0 0 6px}
+.z-app .z-b5-undh{font-size:28px;line-height:1.4}
+.z-app .z-b5-undsay{display:flex;align-items:center;gap:10px;color:var(--red);font-weight:700;font-size:16px}.z-app .z-b5-undsay .z-b5-ic{width:22px;height:22px;flex:none}
+.z-app .z-b5-undk>summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:700}
+.z-app .z-b5-miss2{display:flex;flex-wrap:wrap;gap:4px 14px;border-left:6px solid var(--amberline);background:var(--ambersoft);padding:12px 16px;margin:0 0 16px}
+.z-app .z-b5-miss2>.z-b5-ic{color:var(--amber);width:28px;height:28px;flex:none}.z-app .z-b5-miss2>div{flex:1 1 240px}.z-app .z-b5-miss2 p{margin:0;max-width:none;display:flex;flex-wrap:wrap;gap:0 14px;align-items:baseline}.z-app .z-b5-miss2 b{color:var(--amber);font-size:20px}
+.z-app .z-b5-miss2 ul{margin:4px 0;padding-left:20px;overflow-wrap:anywhere}.z-app .z-b5-miss2>a{min-height:44px;display:inline-flex;align-items:center}
+.z-app .z-b5-clash b{display:block}
+@media print{.z-app .z-dxn .z-leave{display:none}}
+/* 手機的症狀清單：收起來的組只占一行 */
+@media screen and (max-width:700px){.z-app .z-syg:not(.z-syopen){position:relative;padding:0}.z-app .z-syg:not(.z-syopen) h3{position:absolute;top:8px;left:0;pointer-events:none;z-index:1}.z-app .z-syg:not(.z-syopen) .z-syl{display:none}.z-app .z-chips.z-sym[aria-label="症狀"] .z-syx{display:block;position:relative;width:100%;min-height:44px;height:auto;padding:32px 36px 9px 0;border:0;border-radius:0;box-shadow:none;background:none;color:var(--ink2);font-size:16px;font-weight:400;line-height:1.45;text-align:left}
+.z-app .z-chips.z-sym[aria-label="症狀"] .z-syx::after{content:"＋";position:absolute;inset:0;display:flex;align-items:center;justify-content:flex-end;padding-right:6px;font-size:20px;color:var(--red)}.z-app .z-sygo .z-syx::after{color:var(--teal)!important}.z-app .z-chips.z-sym .z-syx:focus-visible{outline:none}.z-app .z-chips.z-sym .z-syx:focus-visible::after{outline:3px solid var(--teal);outline-offset:-3px}
+.z-app .z-dxn{padding:4px 12px 6px;margin-top:8px}.z-app .z-dxh .z-b5-ic{display:none}.z-app .z-dxh b{font-size:20px}.z-app .z-dxh{align-items:flex-start;flex-wrap:nowrap}.z-app .z-dxh p{flex:1 1 0;margin:4px 0}.z-app .z-dxh p span{font-size:14px}.z-app .z-dxh .z-leave{flex:none}}

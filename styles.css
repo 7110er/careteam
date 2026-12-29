@@ -730,3 +730,9 @@ body.meeting .kpi .v { font-size: calc(var(--t-xxl) * 1.15); }
 /* v1.51.0 演練單張標示：螢幕、列印、手機頁都看得到 */
 .drill { border: 2px dashed #18262E; color: #18262E; background: #fff; font-weight: 700; text-align: center; padding: 6px 10px; margin: 0 0 10px; }
 body.public > .drill { margin: 12px 16px; }
+
+/* v2.0.0：高警訊藥還沒談（舊畫面出院）、簽核頁手機一鍵 */
+.alert.high.hi5{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:300;width:min(560px,calc(100vw - 32px));max-height:calc(100vh - 48px);overflow:auto;margin:0;padding:20px 24px;border:2px solid var(--red);border-radius:12px;background:var(--surface);box-shadow:0 0 0 100vmax rgba(10,18,22,.55);font-weight:400;color:var(--ink)}.hi5 h2{margin:0 0 8px;color:var(--red);font-size:20px}.hi5 ul{margin:4px 0 8px;padding-left:20px}.hi5-b{display:flex;flex-wrap:wrap;gap:12px}.hi5-b .btn{flex:1 1 200px;min-height:52px}
+.med-miss ul{margin:4px 0 0;padding-left:20px;font-weight:400;overflow-wrap:anywhere}
+.sg5-t{font-size:20px;line-height:1.4;margin:0 0 4px}.sg5-n{margin:0;font-size:18px}.sg5-n strong{font-size:32px;line-height:1.2}.sg5-what{margin:8px 0 12px}.sg5-go{width:100%;max-width:440px;min-height:56px;font-size:18px}.sg5-say{margin:8px 0;min-height:1.5em;font-weight:700}.sg5-say:empty{min-height:0;margin:0}
+.sg5-peek>summary,.sg5-src>summary{min-height:44px;display:flex;align-items:center;cursor:pointer}.sg5-rows ol{padding-left:28px}.sg5-rows li{padding:8px 0;border-top:1px solid var(--line)}.sg5-rows .sign-pre{white-space:pre-wrap;overflow-wrap:anywhere;margin:4px 0 0}.sg5-src p{overflow-wrap:anywhere}.sg5-done p{margin:4px 0 0}

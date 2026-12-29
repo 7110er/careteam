@@ -18,7 +18,7 @@
   if (drill) app.parentNode.insertBefore(h('p', { cls: 'drill', role: 'note', text: '演練用，不能給真的病人。裡面有還沒簽核的文字。' }), app);
   history.replaceState(null, '', location.pathname); // 不在網址列與歷史保留權杖
   function post(action, payload) {
-    return fetch(CFG.apiUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: action, payload: payload, clientVersion: '1.52.0' /* v1.37.2：隨網頁程式碼發佈；與 app.js CLIENT_VERSION_ 同步（測試 b104） */ }) }).then(function (r) { return r.json(); });
+    return fetch(CFG.apiUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: action, payload: payload, clientVersion: '2.0.0' /* v1.37.2：隨網頁程式碼發佈；與 app.js CLIENT_VERSION_ 同步（測試 b104） */ }) }).then(function (r) { return r.json(); });
   }
   /* v1.51.0 病人手機頁：最前面是求救，再來一件事；開了兩層時，藥名、回診要輸入取用碼 */
   function page3(R) {
@@ -57,10 +57,40 @@
     w.appendChild(fb); w.appendChild(h('p', { cls: 'z-sm', text: '依據：' + ((D.footer.sources || []).join('、') || '院內簽核內容') + (D.hb ? '。藥品手冊 ' + D.hb.short + (D.hb.built ? '，' + D.hb.built + ' 建置' : '') : '') + '。' + T('TX_TOSS', '以最新一張為準；不同單張說法不一時請問藥師。') }));
     while (app.firstChild) app.removeChild(app.firstChild); app.appendChild(h('div', { cls: 'z-app' }, w));
   }
+  /* v2.0.0 病人手機頁：和紙本同一份內容。最上面是求救，再來今晚一件事；不寫病名，沒有公開來源的徵兆改請同仁說 */
+  function page5(R) {
+    var K = R.handout.s5, F = K.phone, VB = { 0: '馬上打 110', 1: '撥 119', 2: '去急診', 3: F.none ? F.alt : '當天打電話' }, tel = function (n) { return 'tel:' + String(n).split(/轉|#|分機/)[0].replace(/[^0-9+]/g, ''); };
+    var row = function (i) { return h('li', null, i.t + (i.drug ? '（' + i.drug + '）' : ''), i.tr ? h('p', { cls: 'p5-tr', text: i.tr }) : null); }, tier = function (S, open) { return [0, 1, 2, 3].map(function (l) { return S[l].length ? h('section', { cls: 'p5-t p5-t' + l }, h('h3', { text: VB[l] }), h('ul', null, S[l].map(function (g) { return g.items.map(row); }))) : null; }); };
+    var md = function (d) { var a = String(d || '').slice(0, 10).split('-'); return a.length === 3 ? Number(a[1]) + ' 月 ' + Number(a[2]) + ' 日' : ''; };
+    var w = h('div', { cls: 'p5' }), sec = function (t, c) { return h('section', { cls: 'p5-s' }, h('h2', { text: t }), c); }, A = K.act;
+    w.appendChild(h('p', { cls: 'p5-m', text: [K.hospital, md(K.date) + '給您的'].filter(Boolean).join('，') }));
+    if (R.updated) w.appendChild(h('p', { cls: 'p5-n', role: 'status', text: '這張單子已更新，請以這一頁為準。' }));
+    if (A && A.one) w.appendChild(h('div', { cls: 'p5-one' }, h('p', { text: '今晚先做這一件' }), h('h1', { text: A.one }))); else w.appendChild(h('h1', { text: '回家後，先看這一頁' }));
+    if (K.red.length) w.appendChild(sec('有這些，馬上求救', h('ul', { cls: 'p5-r' }, K.red.map(function (r) { return h('li', null, h('b', { cls: 'p5-v p5-v' + r.lv, text: VB[r.lv] }), h('span', { text: r.t + (r.drug ? '（' + r.drug + '）' : '') })); }))));
+    w.appendChild(h('a', { cls: 'p5-call', href: 'tel:119', text: '撥 119' }));
+    w.appendChild(sec('要問事情', F.none ? h('p', { cls: 'p5-b', text: F.alt + '。' }) : [F.list.map(function (x) { return h('p', null, h('a', { cls: 'p5-tel', href: tel(x.no), text: x.no }), ' ' + [x.who, x.when].filter(Boolean).join('　')); }), h('p', { cls: 'p5-b', text: (F.all ? '打不通：' : '晚上、假日或沒人接：') + F.alt + '。' })]));
+    if (K.front) w.appendChild(sec(K.ok ? '您自己的求助單' : '求助單', K.ok ? tier(K.front) : h('p', { text: '您自己的病和藥要注意什麼，請問照護人員。' })));
+    if (K.oral) w.appendChild(h('p', { cls: 'p5-n', text: '還有 ' + K.oral + ' 項沒有寫在這裡，照護人員會當面跟您說。' }));
+    w.appendChild(h('details', { cls: 'p5-s', open: K.front && K.ok ? null : true }, h('summary', { text: '每個人都一樣的急症' }), K.front && K.ok ? h('p', { text: '上面寫得不一樣時，照上面。' }) : null, tier(K.back)));
+    if (R.locked) {
+      var inp = h('input', { inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: '6', 'aria-label': '6 碼取用碼' }), err = h('p', { cls: 'p5-err', role: 'alert', text: R.bad_code || '' });
+      w.appendChild(sec('您自己的單子', h('form', { on: { submit: function (e) { e.preventDefault(); err.textContent = ''; post('publicHandout', { token: token, code: inp.value }).then(function (x) { if (!x.ok) { err.textContent = x.error.message; return; } page5(x.data); window.scrollTo(0, 0); }, function () { err.textContent = '網路連線失敗，請再試一次。'; }); } } }, h('p', { text: '請輸入照護人員給您的 6 碼取用碼。' }), inp, err, h('button', { cls: 'p5-call', type: 'submit', text: '看我自己的單子' }))));
+    } else {
+      if (A && A.meds.length) w.appendChild(sec('藥有什麼變', h('ul', null, A.meds.map(function (m) { return h('li', { text: m.k + '：' + m.t + (m.d ? '，' + md(m.d) + '前問清楚哪天再吃' : '') }); }))));
+      if (K.next) w.appendChild(sec('下一次見', h('p', null, h('b', { text: md(K.next.date) + (K.next.loose ? ' 前後' : ' ' + [K.next.slot, K.next.time].filter(Boolean).join(' ')) }), '，' + K.next.role + K.next.how)));
+      if (A && A.goal) w.appendChild(sec('我想做到的事', h('p', { cls: 'p5-g', text: '「' + A.goal + '」' })));
+    }
+    w.appendChild(h('p', { cls: 'p5-m', text: (R.layered ? '這一頁可以留著看。換新單子後，舊的會自動失效。' : '這一頁' + (R.exp ? R.exp + ' 以後' : '很快') + '會失效，請現在截圖。') + '以最新一張為準。徵兆版 ' + String(K.ver).slice(0, 6) }));
+    var ans = {}, fb = h('section', { cls: 'p5-s' }, h('h2', { text: '幫我們做得更好（不記名）' })), q = function (k, t) { return h('div', null, h('p', { text: t }), h('div', { cls: 'p5-ans', role: 'group', 'aria-label': t }, ['是', '否'].map(function (v) { return h('button', { type: 'button', 'aria-pressed': 'false', text: v, on: { click: function (e) { ans[k] = v === '是'; [].forEach.call(e.target.parentNode.children, function (b) { b.setAttribute('aria-pressed', String(b === e.target)); }); } } }); }))); };
+    fb.appendChild(q('learned', '這次有沒有學到新東西？')); fb.appendChild(q('repeated', '有沒有覺得一直重複講？'));
+    fb.appendChild(h('button', { cls: 'p5-send', type: 'button', text: '送出', on: { click: function (e) { if (ans.learned === undefined || ans.repeated === undefined) return; e.target.disabled = true; post('publicFeedback', { token: token, learned: ans.learned, repeated: ans.repeated }).then(function (x) { while (fb.firstChild) fb.removeChild(fb.firstChild); fb.appendChild(h('p', { role: 'status', text: x.ok ? '收到了，謝謝您。' : x.error.message })); }, function () { e.target.disabled = false; }); } } }));
+    w.appendChild(fb); while (app.firstChild) app.removeChild(app.firstChild); app.appendChild(w);
+  }
   function msg(t) { while (app.firstChild) app.removeChild(app.firstChild); app.appendChild(h('div', { cls: 'sheet large' }, h('p', { text: t }))); }
   if (!/^[a-f0-9]{40}$/.test(token)) { msg('連結無效。請向照護人員索取紙本單張。'); return; }
   post('publicHandout', { token: token }).then(function (r) {
     if (!r.ok) { msg(r.error.message); return; }
+    if (r.data.handout && r.data.handout.s5) { page5(r.data); return; }
     if (r.data.v3) { page3(r.data); return; }
     var D = r.data.handout, hid = function (k) { return !!D['hidden_' + k]; }, U = function (k, d) { return (D.ui && D.ui[k]) || d; };
     var s = h('article', { cls: 'sheet large' });
